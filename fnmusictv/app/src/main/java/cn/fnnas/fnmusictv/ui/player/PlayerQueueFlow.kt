@@ -16,8 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +54,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +70,7 @@ import cn.fnnas.fnmusictv.data.FnHttp
 import cn.fnnas.fnmusictv.data.Track
 import cn.fnnas.fnmusictv.ui.components.PlayingWaveform
 import cn.fnnas.fnmusictv.ui.components.StretchedText
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
@@ -79,8 +84,13 @@ import kotlin.math.roundToInt
  * 三个进度都以取值函数传入，并且只在 `offset {}` / `graphicsLayer {}` 里读取，
  * 所以动画期间不会触发每帧重组。
  *
- * 所有封面等大（与播放页左列封面一致，[PlayerMetrics.COVER_SIZE] = 540px），浏览项不缩放 —— 回声台就是这样，
- * 「当前曲」只由文案颜色与播放页的焦点位置区分。
+ * 所有封面基准等大（与播放页左列封面一致，[PlayerMetrics.COVER_SIZE] = 540px）；
+ * 正在浏览（聚焦）的那张按 [PlayerMetrics.FLOW_FOCUS_SCALE] = 1.09× 放大，其余保持 1.0×。
+ * 只放大封面，歌名 / 歌手 / 专辑行文字不缩放，但整体下移 (scale - 1) × 封面边长 / 2，
+ * 让文字与放大后封面底边仍保持 [PlayerMetrics.FLOW_LABEL_GAP]；动画与资料库卡片一致：
+ * spring(dampingRatio = 0.75f, stiffness = 700f)。「当前曲」仍只由文案颜色与播放页焦点位置区分。
+ * 进场 / 退场飞行期间，聚焦封面的视觉缩放随封面流进度收放，起止保持 540×540，
+ * 与播放页左列封面无缝交接。
  */
 @Composable
 fun PlayerCoverFlow(
@@ -111,6 +121,8 @@ fun PlayerCoverFlow(
     /** 歌手行颜色：与播放页左列歌手一致（由底色提亮得到），退场交叉淡化时不会跳色。 */
     artistColor: Color = PlayerColors.Muted,
     modifier: Modifier = Modifier,
+    /** 仅测试用：注入外部 [LazyListState] 以逐帧检查滚动轨迹。 */
+    testListState: LazyListState? = null,
 ) {
     if (queue.isEmpty()) return
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -119,7 +131,12 @@ fun PlayerCoverFlow(
         // 中心仍落在 (屏宽/2, 0.414×屏高)：套用播放页封面的边长后，目标中心与旧版一致。
         val coverSize = PlayerMetrics.COVER_SIZE.dp
         val coverTop = PlayerMetrics.FLOW_TOP.dp
-        val sidePadding = ((maxWidth - coverSize) / 2f).coerceAtLeast(0.dp)
+        val coverSizePx = with(density) { coverSize.toPx() }
+        // 聚焦封面围绕中心放大，顶部会高出布局顶 (scale - 1) × coverSize / 2 ≈ 24px。
+        // 给 LazyRow 留出裁剪余量（spring 会轻微回弹，再留 1px），避免聚焦封面顶部被裁。
+        val clipExtra = (ceil((PlayerMetrics.FLOW_FOCUS_SCALE - 1f) * PlayerMetrics.COVER_SIZE / 2f) + 1f).dp
+        // 聚焦项的布局槽会随封面一起加宽，首末留白按最大槽宽计算；这样首帧和居中定位都不偏移。
+        val sidePadding = ((maxWidth - coverSize * PlayerMetrics.FLOW_FOCUS_SCALE) / 2f).coerceAtLeast(0.dp)
 
         val targetCenter = with(density) {
             androidx.compose.ui.geometry.Offset(
@@ -132,9 +149,10 @@ fun PlayerCoverFlow(
         val slideDy = startCenter.y - targetCenter.y
 
         // 首帧就定位到浏览项，避免先画「第 0 项居中」再跳过去的一帧闪烁。
-        val listState = rememberLazyListState(
+        val rememberedListState = rememberLazyListState(
             initialFirstVisibleItemIndex = browseIndex.coerceIn(0, (queue.size - 1).coerceAtLeast(0)),
         )
+        val listState = testListState ?: rememberedListState
         var listInitialized by remember { mutableStateOf(false) }
         // 记住上一次的浏览序号：只有「用户主动左右翻」才用动画滚动；
         // 由返回键触发的「滑回当前曲」用瞬时定位——动画滚动期间会吞掉方向键，
@@ -186,14 +204,14 @@ fun PlayerCoverFlow(
             state = listState,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(coverSize + 144.dp)
+                .height(coverSize + 144.dp + clipExtra)
                 .offset {
                     val e = enterProgress()
                     // 进场 / 退场都走同一条位移曲线（同一个 Center）：
                     // 第二下返回时，当前封面沿原路飞回播放页左列原位——对称、不打折。
                     IntOffset((slideDx * (1f - e)).roundToInt(), (slideDy * (1f - e)).roundToInt())
                 }
-                .offset(y = coverTop)
+                .offset(y = coverTop - clipExtra)
                 .focusRequester(focusRequester)
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -222,7 +240,9 @@ fun PlayerCoverFlow(
                     }
                 }
                 .focusable(),
-            contentPadding = PaddingValues(horizontal = sidePadding),
+            // 整体上移 clipExtra 后，用顶部 contentPadding 把内容推回原位：
+            // 非聚焦封面的纵向位置不变，只是 LazyRow 的裁剪上沿多出一段余量。
+            contentPadding = PaddingValues(start = sidePadding, end = sidePadding, top = clipExtra),
             horizontalArrangement = Arrangement.spacedBy(PlayerMetrics.FLOW_GAP.dp),
         ) {
             itemsIndexed(
@@ -237,6 +257,18 @@ fun PlayerCoverFlow(
                 }
                 // 唯一焦点 = 居中的浏览项；它与正在播放曲（currentIndex）可以不同。
                 val focused = index == browseIndex
+                // 只放大封面（资料库卡片同一套 spring）。
+                val coverScale = animateFloatAsState(
+                    targetValue = if (focused) PlayerMetrics.FLOW_FOCUS_SCALE else 1f,
+                    animationSpec = spring(dampingRatio = 0.75f, stiffness = 700f),
+                    label = "queueCoverScale",
+                )
+                // 进场 / 退场时让视觉缩放跟随封面流进度一起收放：
+                // 飞行起止仍是 540×540，与播放页左列封面无缝交接，不改变现有飞回 / 进场动画的路径与时长。
+                // 布局槽按最终焦点态预留（见下方 layout）；封面视觉缩放仍走 spring。
+                val visualScale = {
+                    1f + (coverScale.value - 1f) * enterProgress()
+                }
                 // 聚焦的歌名变白；未聚焦歌名与歌手行同灰（用户确认），120ms 跟随焦点过渡。
                 val titleColor by animateColorAsState(
                     targetValue = if (focused) PlayerColors.Text else artistColor,
@@ -245,13 +277,34 @@ fun PlayerCoverFlow(
                 )
                 val secondaryLine = queueSecondaryLine(track, focused)
                 Column(
-                    Modifier.width(coverSize),
+                    Modifier
+                        // 布局槽宽度 = 封面边长 × 最终焦点缩放，封面在槽内居中：
+                        // 放大后与两侧相邻封面的间距仍然恰好是 FLOW_GAP，不会压住 / 重叠相邻封面。
+                        // 槽宽只按 focused 的最终态定值，不读取动画值；因此滚动目标不会边滚边变。
+                        .layout { measurable, constraints ->
+                            val width = coverSizePx.roundToInt()
+                            // 槽宽按最终焦点态直接到位（视觉缩放仍走 spring）：
+                            // 若槽宽跟着 spring 一起变，animateScrollToItem 会按旧槽宽算目标距离，
+                            // 到位后再 snap 到新槽宽对应的位置，观感就是先冲过头再弹回来。
+                            val slotScale = if (focused) PlayerMetrics.FLOW_FOCUS_SCALE else 1f
+                            val extra = ((slotScale - 1f) * coverSizePx / 2f).roundToInt()
+                            val placeable = measurable.measure(
+                                constraints.copy(minWidth = width, maxWidth = width),
+                            )
+                            layout(width + extra * 2, placeable.height) {
+                                placeable.placeRelative(extra, 0)
+                            }
+                        },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(
                         Modifier
                             .fillMaxWidth()
                             .aspectRatio(1f)
+                            .graphicsLayer {
+                                scaleX = visualScale()
+                                scaleY = visualScale()
+                            }
                             // 当前曲始终不透明，让「平移」而不是「淡入」被看见；
                             // 其余封面在第一段（平移）期间保持隐藏，第二段到位后再淡入。
                             .fadeAlpha(
@@ -271,51 +324,65 @@ fun PlayerCoverFlow(
                             )
                         }
                     }
-                    Spacer(Modifier.height(PlayerMetrics.FLOW_LABEL_GAP.dp))
-                    // 字号/行高/字重与播放页左列逐项一致：退场时两套文案会交叉淡化。
-                    // 正在播放的卡（无论是否聚焦）歌名前带波形，聚焦卡标题白、其余灰；
-                    // 单行排不下时与播放页歌名同一套处理：贴左缘、右缘渐隐，不换行、不省略号。
-                    QueueLabelLine(
-                        text = track.title.ifBlank { "未知歌曲" },
-                        color = titleColor,
-                        fontSize = PlayerMetrics.TITLE_SIZE.sp,
-                        lineHeight = PlayerMetrics.TITLE_LINE_HEIGHT.sp,
-                        fontWeight = FontWeight.Bold,
-                        leading = if (index == currentIndex) {
-                            {
-                                PlayingWaveform(
-                                    playing = isPlaying,
-                                    color = titleColor,
-                                    barCount = PlayerMetrics.TITLE_WAVE_COUNT,
-                                    barWidth = PlayerMetrics.TITLE_WAVE_BAR.dp,
-                                    barGap = PlayerMetrics.TITLE_WAVE_BAR_GAP.dp,
-                                    minHeight = PlayerMetrics.TITLE_WAVE_MIN_HEIGHT.dp,
-                                    maxHeight = PlayerMetrics.TITLE_WAVE_MAX_HEIGHT.dp,
-                                    modifier = Modifier.padding(bottom = PlayerMetrics.TITLE_WAVE_BOTTOM_INSET.dp),
+                    // 文字不缩放：整体下移 (scale - 1) × 封面边长 / 2，与放大后封面底边保持原有间距。
+                    // offset 在布局阶段读取 scale，动画期间不触发重组。
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .offset {
+                                IntOffset(
+                                    0,
+                                    ((visualScale() - 1f) * coverSizePx / 2f).roundToInt(),
                                 )
-                            }
-                        } else {
-                            null
-                        },
-                        modifier = Modifier.fillMaxWidth().then(labelAlphaModifier),
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    // 聚焦卡：歌手  —  专辑；未聚焦卡只保留歌手（与参考图一致）。
-                    // 专辑出现 / 收起用 120ms 淡入淡出，不做硬切。
-                    Crossfade(
-                        targetState = secondaryLine,
-                        animationSpec = tween(120),
-                        label = "queueSecondaryLine",
-                        modifier = Modifier.fillMaxWidth().then(labelAlphaModifier),
-                    ) { line ->
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Spacer(Modifier.height(PlayerMetrics.FLOW_LABEL_GAP.dp))
+                        // 字号/行高/字重与播放页左列逐项一致：退场时两套文案会交叉淡化。
+                        // 正在播放的卡（无论是否聚焦）歌名前带波形，聚焦卡标题白、其余灰；
+                        // 单行排不下时与播放页歌名同一套处理：贴左缘、右缘渐隐，不换行、不省略号。
                         QueueLabelLine(
-                            text = line,
-                            color = artistColor,
-                            fontSize = PlayerMetrics.ARTIST_SIZE.sp,
-                            lineHeight = PlayerMetrics.ARTIST_LINE_HEIGHT.sp,
-                            fontWeight = FontWeight(500),
-                            latinWeightOverride = FontWeight(500),
+                            text = track.title.ifBlank { "未知歌曲" },
+                            color = titleColor,
+                            fontSize = PlayerMetrics.TITLE_SIZE.sp,
+                            lineHeight = PlayerMetrics.TITLE_LINE_HEIGHT.sp,
+                            fontWeight = FontWeight.Bold,
+                            leading = if (index == currentIndex) {
+                                {
+                                    PlayingWaveform(
+                                        playing = isPlaying,
+                                        color = titleColor,
+                                        barCount = PlayerMetrics.TITLE_WAVE_COUNT,
+                                        barWidth = PlayerMetrics.TITLE_WAVE_BAR.dp,
+                                        barGap = PlayerMetrics.TITLE_WAVE_BAR_GAP.dp,
+                                        minHeight = PlayerMetrics.TITLE_WAVE_MIN_HEIGHT.dp,
+                                        maxHeight = PlayerMetrics.TITLE_WAVE_MAX_HEIGHT.dp,
+                                        modifier = Modifier.padding(bottom = PlayerMetrics.TITLE_WAVE_BOTTOM_INSET.dp),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            modifier = Modifier.fillMaxWidth().then(labelAlphaModifier),
                         )
+                        Spacer(Modifier.height(2.dp))
+                        // 聚焦卡：歌手  —  专辑；未聚焦卡只保留歌手（与参考图一致）。
+                        // 专辑出现 / 收起用 120ms 淡入淡出，不做硬切。
+                        Crossfade(
+                            targetState = secondaryLine,
+                            animationSpec = tween(120),
+                            label = "queueSecondaryLine",
+                            modifier = Modifier.fillMaxWidth().then(labelAlphaModifier),
+                        ) { line ->
+                            QueueLabelLine(
+                                text = line,
+                                color = artistColor,
+                                fontSize = PlayerMetrics.ARTIST_SIZE.sp,
+                                lineHeight = PlayerMetrics.ARTIST_LINE_HEIGHT.sp,
+                                fontWeight = FontWeight(500),
+                                latinWeightOverride = FontWeight(500),
+                            )
+                        }
                     }
                 }
             }
@@ -462,9 +529,8 @@ private suspend fun centerOnItemInstant(
         val itemCenter = item.offset + item.size / 2f
         val delta = itemCenter - viewportCenter
         if (kotlin.math.abs(delta) > 1f) {
-            // 项中心比视口中心偏右 → delta>0 → 内容右移（正 scrollBy 是把内容往前滚=左移），
-            // 所以取负号把项往中间拉。
-            state.scrollBy(-delta)
+            // 与 animateScrollBy 同号：delta>0 表示项偏右，正 scrollBy 往前滚（内容左移）把项拉回中心。
+            state.scrollBy(delta)
         }
     }
 }
@@ -472,8 +538,10 @@ private suspend fun centerOnItemInstant(
 /**
  * 把第 [target] 项**像素级居中**（不是「可见」）。
  *
- * `animateScrollToItem(target)` 只保证该项进入视口、对齐视口起点，实测会停在偏左的位置；
- * 这里先滚到该项、等布局稳定，再按「项中心 − 视口中心」补偿一次，最后等滑动停稳。
+ * `animateScrollToItem(target)` 的终点由「目标项当前 offset + 最后 snapToItem(target, 0)」决定；
+ * 槽宽已按最终焦点态固定（见条目布局），目标项 offset 不再随焦点缩放 spring 变化，
+ * 因此它会直接滚到居中位置、末尾的 snap 是空操作。末尾再按真实布局补一次差额，
+ * 只用于极少数边界情况（正常情况下差额为 0）。
  */
 private suspend fun centerOnItem(state: androidx.compose.foundation.lazy.LazyListState, target: Int) {
     state.animateScrollToItem(target)

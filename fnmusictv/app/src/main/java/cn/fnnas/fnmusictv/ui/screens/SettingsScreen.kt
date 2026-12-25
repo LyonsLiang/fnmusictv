@@ -39,6 +39,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.fnnas.fnmusictv.BuildConfig
 import cn.fnnas.fnmusictv.data.FnSession
 import cn.fnnas.fnmusictv.ui.AppViewModel
 import cn.fnnas.fnmusictv.ui.LocalNavUpFocus
@@ -106,7 +107,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 upFocus = upOf(1),
                 downFocus = downOf(1),
             ) {
-                vm.toast = "服务端 ${FnSession.serverVersion ?: "-"} · 飞牛音乐 0.1.0"
+                vm.toast = "服务端 ${FnSession.serverVersion ?: "-"} · 飞牛音乐 ${BuildConfig.VERSION_NAME}"
             }
             Spacer(Modifier.height(14.dp))
             SettingsRow(

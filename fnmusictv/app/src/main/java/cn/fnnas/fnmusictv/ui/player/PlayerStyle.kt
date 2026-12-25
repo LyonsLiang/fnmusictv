@@ -262,6 +262,13 @@ object PlayerMetrics {
 
     // ---- 队列封面流 ----
     const val FLOW_GAP = 16f
+    /**
+     * 队列封面流聚焦封面的放大倍数。
+     *
+     * Xbox Apple Music 实测：中间聚焦封面约 585px、两侧约 538px（基准 540px），
+     * 585 / 540 ≈ 1.083；按用户确认取 1.09。只放大封面，标签文字不缩放。
+     */
+    const val FLOW_FOCUS_SCALE = 1.09f
     const val FLOW_TOP = 0.414f * SCREEN_H - COVER_SIZE / 2f
     const val FLOW_ARTIST_TOP = 58f
     const val FLOW_LABEL_GAP = 8f

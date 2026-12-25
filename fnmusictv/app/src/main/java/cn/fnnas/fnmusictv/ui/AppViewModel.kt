@@ -15,6 +15,12 @@ import cn.fnnas.fnmusictv.data.HomeData
 import cn.fnnas.fnmusictv.data.MusicRepo
 import cn.fnnas.fnmusictv.data.JSONResult
 import cn.fnnas.fnmusictv.data.SongSortField
+import cn.fnnas.fnmusictv.data.favoritesAfterFavorite
+import cn.fnnas.fnmusictv.data.favoritesAfterUnfavorite
+import cn.fnnas.fnmusictv.data.favoritesPlaylist
+import cn.fnnas.fnmusictv.data.isFavoritesPlaylist
+import cn.fnnas.fnmusictv.data.playlistsForDisplay
+import cn.fnnas.fnmusictv.data.playlistsForPicker
 import cn.fnnas.fnmusictv.player.PlayerController
 import cn.fnnas.fnmusictv.ui.components.ArtworkTone
 import kotlinx.coroutines.Dispatchers
@@ -163,6 +169,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var libraryFavorites by mutableStateOf<List<cn.fnnas.fnmusictv.data.Track>>(emptyList())
         private set
+
+    /**
+     * 资料库「播放列表」展示用：内置「喜爱歌曲」固定第一张，后面是 [libraryPlaylists]（原始 NAS 歌单）。
+     * 顶部「N 个播放列表」直接取这个列表的大小；「添加到播放列表」选择器仍读 [libraryPlaylists] / [playlistsForPicker]。
+     */
+    val libraryPlaylistsForDisplay: List<cn.fnnas.fnmusictv.data.Playlist>
+        get() = playlistsForDisplay(libraryPlaylists, libraryFavorites.size)
+
     var libraryRecentAlbums by mutableStateOf<List<cn.fnnas.fnmusictv.data.Album>>(emptyList())
         private set
     var libraryTracks by mutableStateOf<List<cn.fnnas.fnmusictv.data.Track>>(emptyList())
@@ -312,6 +326,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun showPlaylistMenu(playlist: cn.fnnas.fnmusictv.data.Playlist) {
+        // 内置「喜爱歌曲」不可重命名 / 删除（详情页已隐藏「…」按钮，这里再兜一层）。
+        if (isFavoritesPlaylist(playlist.guid)) return
         dialog = DialogState.Menu(
             playlist.name,
             listOf(
@@ -348,7 +364,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (trackGuids.isEmpty()) return
         pendingAddTracks = trackGuids
         viewModelScope.launch {
-            val playlists = runCatching { repo.playlists() }.getOrDefault(emptyList())
+            // 选择器只列用户歌单：内置「喜爱歌曲」不在其中（内容本来也来自收藏接口，不是 NAS 歌单）。
+            val playlists = playlistsForPicker(runCatching { repo.playlists() }.getOrDefault(emptyList()))
             libraryPlaylists = playlists
             dialog = DialogState.PlaylistPicker(trackGuids, playlists)
         }
@@ -374,6 +391,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun removeFromPlaylist(playlistGuid: String, track: cn.fnnas.fnmusictv.data.Track) {
+        if (isFavoritesPlaylist(playlistGuid)) {
+            // 内置「喜爱歌曲」里的「移除」= 取消收藏：写回服务器收藏接口，并同步本地各处状态。
+            viewModelScope.launch {
+                runCatching { repo.api.favorite(track.guid, false) }
+                    .onSuccess {
+                        libraryFavorites = favoritesAfterUnfavorite(libraryFavorites, track.guid)
+                        playlistDetail = playlistDetail?.let { d ->
+                            if (!isFavoritesPlaylist(d.playlist?.guid)) return@let d
+                            val tracks = favoritesAfterUnfavorite(d.tracks, track.guid)
+                            d.copy(playlist = d.playlist?.copy(trackCount = tracks.size), tracks = tracks)
+                        }
+                        player.toggleFavoriteState(track.guid, false)
+                        toast = "已取消收藏"
+                    }
+                    .onFailure { toast = "取消收藏失败" }
+            }
+            return
+        }
         viewModelScope.launch {
             runCatching { repo.api.playlistRemoveTracks(playlistGuid, listOf(track.guid)) }
                 .onSuccess {
@@ -948,6 +983,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         openDetail(Overlay.Playlist(guid))
         playlistDetail = null
         detailLoading = true
+        if (isFavoritesPlaylist(guid)) {
+            // 内置「喜爱歌曲」：先用已缓存的收藏铺上（避免空屏），再尽量刷新服务器收藏；
+            // 刷新失败就保留缓存（收藏为空时也是一个正常的空歌单）。
+            val cached = libraryFavorites
+            playlistDetail = PlaylistDetail(favoritesPlaylist(cached.size), cached)
+            viewModelScope.launch {
+                runCatching { repo.favorites() }
+                    .onSuccess { favorites ->
+                        libraryFavorites = favorites
+                        if ((overlay as? Overlay.Playlist)?.guid == guid) {
+                            playlistDetail = PlaylistDetail(favoritesPlaylist(favorites.size), favorites)
+                        }
+                    }
+                    .onFailure { toast = it.message }
+                if ((overlay as? Overlay.Playlist)?.guid == guid) detailLoading = false
+            }
+            return
+        }
         viewModelScope.launch {
             runCatching { repo.playlist(guid) }
                 .onSuccess { playlistDetail = PlaylistDetail(it.first, it.second) }
@@ -1032,6 +1085,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         player.toggleFavoriteState(track.guid, target)
         viewModelScope.launch {
             runCatching { repo.api.favorite(track.guid, target) }
+                .onSuccess {
+                    // 成功后同步本地收藏（资料库「喜爱歌曲」的列表 / 计数）与正在查看的内置歌单。
+                    // 普通用户歌单的详情保持原有行为，不在这里改。
+                    libraryFavorites = if (target) {
+                        favoritesAfterFavorite(libraryFavorites, track)
+                    } else {
+                        favoritesAfterUnfavorite(libraryFavorites, track.guid)
+                    }
+                    playlistDetail = playlistDetail?.let { d ->
+                        if (!isFavoritesPlaylist(d.playlist?.guid)) return@let d
+                        val tracks = if (target) {
+                            favoritesAfterFavorite(d.tracks, track)
+                        } else {
+                            favoritesAfterUnfavorite(d.tracks, track.guid)
+                        }
+                        d.copy(playlist = d.playlist?.copy(trackCount = tracks.size), tracks = tracks)
+                    }
+                }
                 .onFailure {
                     // 乐观更新失败要回滚；否则本地星星会与服务器相反，下一次点击还会继续失败。
                     player.toggleFavoriteState(track.guid, track.isFavorite)

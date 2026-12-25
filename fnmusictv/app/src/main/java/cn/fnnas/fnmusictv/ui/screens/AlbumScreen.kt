@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -443,7 +444,7 @@ fun AlbumScreen(
 }
 
 // ── 版式常数（1920×1080、1dp = 1px；改布局时和注释 / docs 一起核对）─────────────────────────────
-private object AlbumMetrics {
+internal object AlbumMetrics {
     // 屏幕
     const val VIEWPORT_HEIGHT = 1080
 
@@ -509,6 +510,12 @@ private object AlbumMetrics {
     const val ACTIONS_BUTTON_GAP = 54 // 播放胶囊 → 随机 / 随机 → ✓（用户标注 36dp ≈ 54px）
     const val ACTIONS_CIRCLE_SIZE = 70 // 随机 / ✓ / … 圆钮直径 = 播放胶囊高度 70（用户要求三者等高，视觉才连贯）
     const val ACTIONS_CIRCLE_ICON = 34.5f // 圆钮内图标：2026-12-20 晚在 30 基础上放大 15%（30 × 1.15 = 34.5）
+
+    // 歌单详情页（所有歌单）：与专辑页同一条右列对齐线，但没有歌手 / 简介，页头整体比专辑页无介绍态短 57px。
+    // 标题 103..173 → 14 → 元信息 187..225 → 37 → 按钮行 262..332 → 34 → 首曲顶 366。
+    const val PLAYLIST_HEADER_META_TOP = HEADER_TOP + TITLE_BLOCK_HEIGHT + TITLE_ARTIST_GAP
+    const val PLAYLIST_HEADER_ACTIONS_TOP = PLAYLIST_HEADER_META_TOP + META_BLOCK_HEIGHT + BIO_ACTIONS_GAP
+    const val PLAYLIST_HEADER_HEIGHT = PLAYLIST_HEADER_ACTIONS_TOP + ACTIONS_HEIGHT + ACTIONS_TRACKS_GAP
 
     // 曲目区
     const val TRACK_PITCH = 109
@@ -746,16 +753,15 @@ private fun albumItemStart(
  * 这里只保留一层不透明纵向渐变（顶部原色、底部暗约 10%），不产生半透明整屏叠层。
  */
 @Composable
-private fun AlbumBackdrop(coverUrl: String?) {
+internal fun AlbumBackdrop(coverUrl: String?, localBitmap: Bitmap? = null) {
     val fallback = Color(0xFF574A3E) // 取色失败 / 封面未到时的暖褐兜底
-    val extracted by produceState(initialValue = fallback, coverUrl) {
-        if (coverUrl.isNullOrBlank()) {
-            value = fallback
-            return@produceState
-        }
+    val extracted by produceState(initialValue = fallback, coverUrl, localBitmap) {
         // 与封面卡用同一个 (url, targetPx) 缓存键，避免为取色再下载 / 解码一张大图。
-        val bitmap = CoverLoader.cached(coverUrl, AlbumMetrics.COVER_TARGET_PX)
-            ?: runCatching { CoverLoader.load(coverUrl, AlbumMetrics.COVER_TARGET_PX) }.getOrNull()
+        // 本地资源（例如歌单页的星图封面）可以直接传位图进来，不需要伪造 URL。
+        val bitmap = localBitmap ?: coverUrl?.takeIf { it.isNotBlank() }?.let { url ->
+            CoverLoader.cached(url, AlbumMetrics.COVER_TARGET_PX)
+                ?: runCatching { CoverLoader.load(url, AlbumMetrics.COVER_TARGET_PX) }.getOrNull()
+        }
         if (bitmap == null) {
             value = fallback
             return@produceState
@@ -975,7 +981,11 @@ private fun AlbumHeader(
  * 仍保持白字（与「白胶囊黑字」的曲目焦点行区分开）。
  */
 @Composable
-private fun AlbumPlayButton(onClick: () -> Unit, focusRequester: FocusRequester) {
+internal fun AlbumPlayButton(
+    onClick: () -> Unit,
+    focusRequester: FocusRequester,
+    onFocused: () -> Unit = {},
+) {
     val interaction = remember { MutableInteractionSource() }
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
@@ -998,7 +1008,10 @@ private fun AlbumPlayButton(onClick: () -> Unit, focusRequester: FocusRequester)
             .clip(RoundedCornerShape(35.dp))
             .background(background)
             .focusRequester(focusRequester)
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -1189,8 +1202,9 @@ private fun roundedPolygonPath(vertices: List<Offset>, radii: List<Float>): Path
 
 /** Ø70 圆钮（与播放胶囊等高）：常态半透明白底 + 白图标；聚焦变实白底 + 黑图标（与项目其它白胶囊焦点态一致）。 */
 @Composable
-private fun AlbumCircleButton(
+internal fun AlbumCircleButton(
     onClick: () -> Unit,
+    onFocused: () -> Unit = {},
     content: @Composable (Color) -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -1214,7 +1228,10 @@ private fun AlbumCircleButton(
             .size(AlbumMetrics.ACTIONS_CIRCLE_SIZE.dp)
             .clip(CircleShape)
             .background(background)
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -1222,10 +1239,21 @@ private fun AlbumCircleButton(
     }
 }
 
+/** 播放列表页头用的「…」按钮：与专辑页同一套 Ø70 圆钮与矢量图标。 */
+@Composable
+internal fun AlbumMoreButton(
+    onClick: () -> Unit,
+    onFocused: () -> Unit = {},
+) {
+    AlbumCircleButton(onClick = onClick, onFocused = onFocused) { color ->
+        AlbumVectorIcon(AlbumGlyph.More, AlbumMetrics.ACTIONS_CIRCLE_ICON.dp, color)
+    }
+}
+
 // ── 曲目行 ──────────────────────────────────────────────────────────────────────────────────
 
 /**
- * 专辑页曲目行（独立于资料库 / 歌单共用的 TrackListRow：此处按 Xbox 专辑页实测几何，不改其它页面）。
+ * 专辑 / 歌单详情共用的曲目行（2026-12-25 起歌单详情也走这条行；普通自建歌单另带可聚焦「移除」）。
  *
  * - 行高 109；白胶囊 862..1872、高 92、圆角 16（用户明确：焦点行保持白胶囊黑字；▶ 替换序号不变）。
  * - 序号 30 灰、槽 x=865..925 右对齐；歌名 34 x=950；时长 30 灰、右对齐 1850。
@@ -1236,7 +1264,7 @@ private fun AlbumCircleButton(
  *   同时 bringIntoView 拿到的尺寸固定 109，轨道锚点（动态 750/641）只依赖行顶。
  */
 @Composable
-private fun AlbumTrackRow(
+internal fun AlbumTrackRow(
     track: Track,
     index: Int,
     isCurrent: Boolean,
@@ -1244,8 +1272,16 @@ private fun AlbumTrackRow(
     focusRequester: FocusRequester?,
     capsuleShadow: CssShadowImage,
     onClick: () -> Unit,
+    /** 行获得焦点时回调（播放列表用它切换左侧大封面）；默认不做事。 */
+    onFocused: () -> Unit = {},
+    /** 普通自建歌单的行内「移除」；为空则（如专辑页 / 收藏歌单）不显示移除。 */
+    onRemove: (() -> Unit)? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
+    var removeFocused by remember { mutableStateOf(false) }
+    val rowRequester = focusRequester ?: remember { FocusRequester() }
+    val removeRequester = remember { FocusRequester() }
+    val removeVisible = (focused || removeFocused) && onRemove != null
     val focusProgress by animateFloatAsState(
         targetValue = if (focused) 1f else 0f,
         animationSpec = tween(durationMillis = 120),
@@ -1268,8 +1304,8 @@ private fun AlbumTrackRow(
             Modifier
                 .align(Alignment.CenterStart)
                 .offset(x = AlbumMetrics.TRACK_CAPSULE_X.dp)
-                .size(AlbumMetrics.TRACK_CAPSULE_WIDTH.dp, AlbumMetrics.TRACK_CAPSULE_HEIGHT.dp)
-                .graphicsLayer { alpha = focusProgress }
+            .size(AlbumMetrics.TRACK_CAPSULE_WIDTH.dp, AlbumMetrics.TRACK_CAPSULE_HEIGHT.dp)
+            .graphicsLayer { alpha = focusProgress }
                 .drawBehind {
                     if (focusProgress > 0f) {
                         drawImage(
@@ -1283,6 +1319,25 @@ private fun AlbumTrackRow(
                 }
                 .clip(capsuleShape)
                 .background(Color(0xFFE0E0E0)),
+        )
+        // 焦点 / 点击层放在文字层下面：「移除」按钮在行聚焦后才出现，它需要在最上层才能被
+        // 指针或遥控器触发；普通区域没有其他 pointer input，点击会落到这一层。
+        Box(
+            Modifier
+                .matchParentSize()
+                .focusRequester(rowRequester)
+                .focusProperties {
+                    if (onRemove != null) right = removeRequester
+                }
+                .onFocusChanged {
+                    focused = it.isFocused
+                    if (it.isFocused) onFocused()
+                }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick,
+                ),
         )
         // 内容行：与胶囊同高、垂直居中；x=865 起（序号槽 60 右对齐到 925）→ 间隔 25 → 歌名 950。
         Row(
@@ -1340,7 +1395,25 @@ private fun AlbumTrackRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (track.durationMs > 0) {
+            if (removeVisible) {
+                Spacer(Modifier.width(AlbumMetrics.TRACK_DURATION_GAP.dp))
+                StretchedText(
+                    "移除",
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (removeFocused) Color(0xFFEDEDED) else Color.Transparent)
+                        .focusRequester(removeRequester)
+                        .focusProperties { left = rowRequester }
+                        .onFocusChanged { removeFocused = it.isFocused }
+                        .clickable { onRemove() }
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    style = TextStyle(
+                        fontFamily = SfProFontFamily,
+                        fontSize = 24.sp,
+                        color = if (removeFocused) Color(0xFF161616) else Color(0xFFFF8A80),
+                    ),
+                )
+            } else if (track.durationMs > 0) {
                 Spacer(Modifier.width(AlbumMetrics.TRACK_DURATION_GAP.dp))
                 StretchedText(
                     track.durationText,
@@ -1353,18 +1426,6 @@ private fun AlbumTrackRow(
                 )
             }
         }
-        // 焦点节点：整行透明覆盖层（与 TrackListRow 同一写法；焦点要求 UI 角色 / 点击 / 无障碍都落在这里）。
-        Box(
-            Modifier
-                .matchParentSize()
-                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                .onFocusChanged { focused = it.isFocused }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onClick,
-                ),
-        )
     }
 }
 
@@ -1591,7 +1652,7 @@ private fun formatReleaseDate(raw: String): String {
 /**
  * 一块预烘焙好的 CSS 阴影位图及其相对节点左上角的偏移（偏移可能为负，阴影会伸出节点外）。
  */
-private class CssShadowImage(
+internal class CssShadowImage(
     val image: ImageBitmap,
     val offsetX: Int,
     val offsetY: Int,
@@ -1602,7 +1663,7 @@ private class CssShadowImage(
  * 用与曲目胶囊相同的方案 B 近似预先烘焙成位图（同心圆角矩形叠层，不用真实模糊）。
  * 每帧只画这一张位图，不逐帧重放几十个大面积半透明圆角矩形。
  */
-private fun Modifier.coverCardShadow(shadow: CssShadowImage): Modifier = this
+internal fun Modifier.coverCardShadow(shadow: CssShadowImage): Modifier = this
     .drawBehind {
         drawImage(
             image = shadow.image,
@@ -1620,7 +1681,7 @@ private fun Modifier.coverCardShadow(shadow: CssShadowImage): Modifier = this
  * 性能背景（2026-12-21 晚真机实测）：直接每帧 `drawRoundRect` 40 次时，专辑页曲目换行
  * 50th 帧耗时约 46ms、头部按钮移动约 69ms；预烘焙后分别约 18ms / 17ms（详见 qa-device 44.27）。
  */
-private fun buildCssShadowImage(
+internal fun buildCssShadowImage(
     width: Float,
     height: Float,
     radius: Float,

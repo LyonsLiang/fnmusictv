@@ -1,5 +1,9 @@
 package cn.fnnas.fnmusictv.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -25,6 +29,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +73,21 @@ private fun KeepScreenOnWhilePlaying(playing: Boolean) {
 /** 双击返回键的判定窗口：两次「按下」间隔不超过它才算双击。 */
 private const val DoubleBackMs = 400L
 
+/** 首页「再按一下返回退出应用」的判定窗口。 */
+internal const val HOME_EXIT_BACK_MS = 2_000L
+
+private const val HOME_EXIT_TOAST = "再按一下返回退出应用"
+
+/** 首页第一次返回已记录且仍在窗口内，才真正退出；单独抽出来便于单测。 */
+internal fun isHomeExitBack(now: Long, lastHomeBackAt: Long): Boolean =
+    lastHomeBackAt != 0L && now >= lastHomeBackAt && now - lastHomeBackAt <= HOME_EXIT_BACK_MS
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 /**
  * 全 App 统一字体的根级入口（2026-12-20）：把默认 `LocalTextStyle` 换成内嵌 PingFang Medium。
  *
@@ -86,6 +106,9 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
 
 @Composable
 private fun AppRootContent(vm: AppViewModel) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+
     // —— 双击返回键 → 回顶部导航栏（2026-11-25 新增）——
     // 状态放在根上而不是页面里：页面切换后（专辑单击返回先回首页、第二下才识别双击）仍然记得上一次按下。
     // 单击返回零延迟、行为不变；两次按下间隔 ≤400ms 时，第二次按下连同它的抬起一起被吃掉，焦点跳到顶部导航栏。
@@ -93,6 +116,13 @@ private fun AppRootContent(vm: AppViewModel) {
     var lastBackDownTime by remember { mutableLongStateOf(0L) }
     var lastBackAt by remember { mutableLongStateOf(0L) }
     var eatBackUp by remember { mutableStateOf(false) }
+    // —— 首页双击返回退出应用（2026-12-25）——
+    var lastHomeBackAt by remember { mutableLongStateOf(0L) }
+
+    // 离开首页、打开播放页 / 弹窗时清掉退出计时：回到首页后的第一次返回必须重新提示。
+    LaunchedEffect(vm.overlay, vm.openPlayer, vm.loggedIn, vm.booting, vm.dialog) {
+        lastHomeBackAt = 0L
+    }
 
     KeepScreenOnWhilePlaying(vm.player.isPlaying)
 
@@ -103,6 +133,11 @@ private fun AppRootContent(vm: AppViewModel) {
                 if (event.key != Key.Back || (vm.openPlayer && vm.player.current != null)) {
                     return@onPreviewKeyEvent false
                 }
+                // 首页的返回由下方 BackHandler 做「再按一次退出」；这里不再做「双击回顶部导航」，
+                // 否则第一次和第二次返回会被它提前吃掉。其他页面仍保留原来的双击回顶栏。
+                val atHomeRoot = vm.loggedIn && !vm.booting && vm.overlay == null &&
+                    vm.home != null && vm.dialog == null
+                if (atHomeRoot) return@onPreviewKeyEvent false
                 when (event.type) {
                     KeyEventType.KeyUp -> {
                         val eat = eatBackUp
@@ -135,7 +170,21 @@ private fun AppRootContent(vm: AppViewModel) {
         enabled = !vm.booting && vm.loggedIn && !vm.openPlayer && vm.overlay !is Overlay.Login,
     ) {
         // 详情页退一级（资料库 → 专辑 → 歌手 …），根级页才回首页；见 AppViewModel.back()。
-        if (vm.overlay != null) vm.back()
+        when {
+            vm.overlay != null -> vm.back()
+            vm.home != null && vm.dialog == null -> {
+                val now = android.os.SystemClock.uptimeMillis()
+                if (isHomeExitBack(now, lastHomeBackAt)) {
+                    lastHomeBackAt = 0L
+                    // 明确退出时把播放停掉，避免 Activity 结束但 ExoPlayer 还在后台出声。
+                    vm.player.player.stop()
+                    activity?.finishAndRemoveTask()
+                } else {
+                    lastHomeBackAt = now
+                    Toast.makeText(context, HOME_EXIT_TOAST, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
 
     when {

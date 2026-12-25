@@ -2237,6 +2237,33 @@ adb shell input tap 200 950   # 触摸（仅模拟器调试用）
 | XB-76 | 选曲时无 0.5s 主线程阻塞、背景色延后；封面飞回 | ✅ 诊断日志 + framestats；单测 127 例（ui63） |
 | XB-77 | 过渡页标称 1.6s / 电视实测 1.456s，渐变连续 | ✅ 诊断计时 + 录屏抽帧；单测 127 例（ui64） |
 
+### 44.45 2026-12-26：ui75～ui79（喜爱歌曲默认歌单 / 歌单详情专辑化 / 队列聚焦放大与回弹修复 / 首页双击退出）
+
+**用户反馈（本轮修 bug 的直接来源）**：播放页右下角「播放列表」封面流左右切歌时，按 → 切到下一首，封面到位后会回弹一下；按 ← 不明显；所有播放列表都有。要求修掉回弹，并把这一版上传 GitHub；修完关闭电视。
+
+- **队列回弹根因（代码 + 真机抽帧）**：ui77 把聚焦封面放大 1.09× 后，槽宽跟着 `animateFloatAsState(spring(0.75, 700))` 一起变；`LazyListState.animateScrollToItem` 在动画开始时按「目标项当前 offset」算目标距离，结束时再 `snapToItem(target, 0)`。向右切歌时旧聚焦槽从 588 缩到 540，目标项 offset 从约 604 变到 556，于是先滚到旧位置（over-shoot）、末尾 snap 回约 40～48px；向左切歌时目标在前、offset 变化方向不同，所以不明显。修改前录屏 `_work/q-test.mp4` 逐帧：向右目标中心 977.5 → 920 → 960。
+- **修法**（`ui/player/PlayerQueueFlow.kt`）：布局槽宽按最终焦点态立即定值（聚焦 588 / 非聚焦 540），封面视觉缩放仍走 spring；目标项 offset 不再边滚边变，`animateScrollToItem` 的目标距离与末尾 snap 一致；末尾按真实布局的差额补偿保留，正常路径为 0。另修正 `centerOnItemInstant` 的补偿符号（与 `animateScrollBy` 同号；正常路径 delta=0）。`centerOnItemInstant` / 首开 / 两段式返回 / 进场退场飞行路径未改。
+- **回归测试**：新增 `PlayerQueueFlowTest`（Robolectric + Compose 测试时钟，向 `PlayerCoverFlow` 注入外部 `LazyListState`）逐帧断言：向右目标项 offset 只能从正侧单调到 0、向左只能从负侧单调到 0，最终精确 0；旧实现（槽宽跟 spring）会失败，修复后通过。全量单测 **163 例 = 161 通过 + 2 跳过 + 0 失败**（新增 `FavoritesPlaylistTest` 6、`HomeExitBackTest` 3、`PlaylistLayoutTest` 2、`PlayerQueueFlowTest` 1）。
+- **其余本轮内容**：内置「喜爱歌曲」默认歌单 + 星图封面；所有歌单详情按专辑页对齐（固定 735 大封面、焦点切曲封面、纯色取色底、隐藏「…」/行内移除）；队列聚焦封面 1.09×、聚焦卡「歌手 — 专辑名」；首页返回二次确认退出；设置 → 关于改读 `BuildConfig.VERSION_NAME`；版本 `0.1.1` / `versionCode 2`。实现与数值见 `CHANGELOG.md`、`design-spec.md` §7.4 / §8.3。
+
+**真机验证（ui79，1920×1080 小米电视，release + AOT）**
+
+| 用例 | 检查点 | 结果 |
+| --- | --- | --- |
+| QB-01 | 「喜爱歌曲」队列按 → 两次、← 两次：目标只从一侧单调到中心，到位后无反向回弹 | ✅ 录屏 `_work/ui79-queue.mp4` 逐帧：向右目标中心 1516 → 1112 → 980 → 960；向左 562 → 778 → 958 → 960（另一轮 356 → … → 960） |
+| QB-02 | 「为你精选」队列（另一队列）→ / ← 不回弹 | ✅ 录屏 `_work/ui79-featured.mp4` + 截图 `final-featured-queue.png`；与喜爱歌曲共用同一 `PlayerCoverFlow`，未见回弹 |
+| QB-03 | 连续 5 次 → 的快按：最终项仍精确居中 | ✅ 截图 `_work/tv-shots/final-burst.png`（目标封面居中，左右间距正常） |
+| QB-04 | 两段式返回：第一下瞬时归位当前曲、第二下退场；关闭后焦点回右下角队列按钮 | ✅ 真机按键 + 截图 `qfix-back1.png` / `qfix-back2.png`（同代码） |
+| QB-05 | 队列聚焦封面 1.09×、标签下移、间距 16、顶部来源名 | ✅ 截图 `_work/tv-shots/final-queue.png`、`final-featured-queue.png` |
+| HX-01 | 首页第一次返回弹系统 Toast「再按一下返回退出应用」 | ✅ 截图 `_work/tv-shots/final-home-toast.png` |
+| HX-02 | 超过 2 秒后再按一次仍只弹 Toast、不退出 | ✅ 截图 `final-home-toast2.png`；焦点仍在 `cn.fnnas.fnmusictv/.MainActivity` |
+| HX-03 | 2 秒内连按两次返回：退出应用并停在系统桌面 / 其他 App | ✅ `final-home-exited.png`；`mCurrentFocus=app.orchard.tv/.MainActivity`；代码同时 `player.stop()` + `finishAndRemoveTask()` |
+| VER-01 | 版本 / 安装包一致：`versionName=0.1.1`、`versionCode=2`；设备内 base.apk SHA-256 与构建包一致；AOT `status=speed` | ✅ `e4150cf5…6e65d301`；24,452,499 bytes |
+
+> 喜爱歌曲歌单、歌单详情对齐、队列放大等 ui75～ui78 的界面证据见 `_work/tv-shots/ui77-*` / `ui78-*` 与 [`handoff-session-playlist-album-style-2026-12-26.md`](../.dsh-handoff/handoff-session-playlist-album-style-2026-12-26.md)；ui79 只改队列槽宽逻辑、首页退出与版本号，未改动这些页面布局。
+
+**产物与收尾**：`_work/apk/fnmusictv-0.1.1-release.apk`（24,452,499 bytes，SHA-256 `e4150cf5c750efb602cc1e69b9efcb72a7863a3a303e146c8197f4306e65d301`，签名 `CN=fnmusictv`）；已安装电视并 AOT。验证完成后电视已按用户要求 `input keyevent 223` 休眠（`mWakefulness=Asleep`、`mScreenOn=false`）并 `adb disconnect`。
+
 ---
 
 ## 45. 未解决 / 已知偏差

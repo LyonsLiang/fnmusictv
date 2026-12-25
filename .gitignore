@@ -2,6 +2,7 @@
 fnmusictv/app/build/
 fnmusictv/build/
 fnmusictv/.gradle/
+fnmusictv/.kotlin/
 .gradle-home/
 *.iml
 .idea/

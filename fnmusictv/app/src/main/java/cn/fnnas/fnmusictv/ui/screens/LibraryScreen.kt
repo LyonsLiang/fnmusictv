@@ -59,6 +59,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import kotlin.math.roundToInt
@@ -86,6 +87,7 @@ import cn.fnnas.fnmusictv.data.AlbumSortField
 import cn.fnnas.fnmusictv.data.ArtistSortField
 import cn.fnnas.fnmusictv.data.SongSortField
 import cn.fnnas.fnmusictv.data.Track
+import cn.fnnas.fnmusictv.data.isFavoritesPlaylist
 import cn.fnnas.fnmusictv.ui.AppViewModel
 import cn.fnnas.fnmusictv.ui.LibraryScroll
 import cn.fnnas.fnmusictv.ui.LocalNavHasFocus
@@ -330,7 +332,7 @@ fun LibraryScreen(vm: AppViewModel) {
                 )
 
                 LibrarySection.Playlists -> PlaylistCatalog(
-                    playlists = vm.libraryPlaylists,
+                    playlists = vm.libraryPlaylistsForDisplay,
                     onOpen = { playlist ->
                         vm.libraryFocusKey = playlist.guid
                         vm.openPlaylist(playlist.guid)
@@ -2158,7 +2160,17 @@ private fun PlaylistCatalog(
                                 },
                             ) {
                                 Box(Modifier.size(320.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF2C2C2E))) {
-                                    Cover(FnHttp.coverUrl(playlist.coverId, 320), Modifier.fillMaxSize(), targetPx = 320)
+                                    if (isFavoritesPlaylist(playlist.guid)) {
+                                        // 内置「喜爱歌曲」用首页同款星形内图（浅灰底红五角星），不走服务器封面。
+                                        Image(
+                                            painter = painterResource(R.drawable.home_star_art),
+                                            contentDescription = null,
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Crop,
+                                        )
+                                    } else {
+                                        Cover(FnHttp.coverUrl(playlist.coverId, 320), Modifier.fillMaxSize(), targetPx = 320)
+                                    }
                                     if (focused) Box(Modifier.fillMaxSize().background(Color(0x18FFFFFF)))
                                 }
                             }
