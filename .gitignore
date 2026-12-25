@@ -1,0 +1,58 @@
+# —— Android / Gradle 构建产物 ——
+fnmusictv/app/build/
+fnmusictv/build/
+fnmusictv/.gradle/
+.gradle-home/
+*.iml
+.idea/
+captures/
+.cxx/
+
+# —— 本机配置（含 SDK 绝对路径，因机器而异）——
+fnmusictv/local.properties
+fnmusictv/local-smoke.properties
+
+# —— 工具链：体积巨大且可重建，不进版本库 ——
+tools/
+jdk/
+gradle-*/
+android-sdk/
+
+# —— 第三方参考代码与素材（GPL-3.0 参考项目、截图素材，不属于本产品）——
+参考代码/
+am素材/
+_ref_shots/
+_inspect/
+
+# —— 中间产物 / 分析脚本 / 临时截图 ——
+_work/
+_work_tv/
+.robolectric-deps/
+*.log
+local.properties
+
+# —— 真机截图：像素比对证据，体积大（约 110MB / 128 张）——
+# 基线那一份已由 tag `baseline-v0.1.0` 保留在历史里；日常实验不再重复提交整批截图，
+# 需要归档的证据图单独 `git add -f` 指定文件（见 EXPERIMENTS.md「截图怎么管」）。
+dist/screenshots/
+
+# —— 交付包：APK / 源码 zip 是构建产物，用 tag + 构建链重建，不进版本库 ——
+#（`dist/screenshots`、`dist/docs` 这类「证据/快照」仍入库，便于 diff）
+dist/*.apk
+dist/*.zip
+
+# —— 签名与密钥：绝不入版本库 ——
+*.keystore
+*.jks
+*.apk.idsig
+keystore.properties
+
+# —— 系统垃圾 ——
+.DS_Store
+Thumbs.db
+*~
+*.swp
+
+# —— 公开仓库：内部资料不进版本库 ——
+.dsh-handoff/
+AGENTS.md

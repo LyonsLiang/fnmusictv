@@ -1,0 +1,757 @@
+package cn.fnnas.fnmusictv.ui.player
+
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import cn.fnnas.fnmusictv.R
+import cn.fnnas.fnmusictv.ui.components.StretchedText
+import kotlin.math.roundToInt
+
+/** 增益级别上限：回声台的 20 级（1 级 = 1 dB）。 */
+const val MAX_AUDIO_GAIN_LEVEL = 20
+
+/** 聚焦态（也是翻译开启/选中反色态）共用的纯白底与深色图标，沿用 ui53 视觉。 */
+private val FocusContainerColor = Color(0xFFF5F2EC)
+private val FocusContentColor = Color(0xFF1D1A18)
+
+/**
+ * 播放页底部控制栏（2026-12-23 对齐新版 Apple Music 播放页）。
+ *
+ * 右下角布局（1920×1080，1dp = 1px）：
+ *  - 进度条上方：译文 / 收藏两个 70px 圆钮 + 最右音频增益竖胶囊（70×234 槽，底边 867）；
+ *    增益收起时是 70px 圆钮，展开后向上长成 234px 胶囊（0–20 级整根填充）；
+ *  - 增益展开时方向键由增益节点吞掉（↑ +1 / ↓ −1 / ←→ 只续期控制栏），OK 仍走 clickable；
+ *    焦点节点固定为 70×234 槽，展开/收起不换节点、焦点不丢；
+ *  - 进度条下方：常显大胶囊内嵌左「歌词」/ 右「播放队列」两个焦点节点；歌词选中时才显示小胶囊，
+ *    右侧打开现有队列封面流；
+ *  - 进度条与时间左右各留 80px，与三圆 / 胶囊右缘对齐；左下角「简介」不实现。
+ *
+ * 进度位置以取值函数传入，只在绘制/摆放相里读，逐帧前进不会触发重组。
+ */
+@Composable
+fun PlayerControlBar(
+    positionMs: () -> Long,
+    durationMs: Long,
+    favorite: Boolean,
+    queueCount: Int,
+    gainLevel: Int,
+    gainExpanded: Boolean,
+    showTranslation: Boolean,
+    showLyrics: Boolean,
+    progressFocus: FocusRequester,
+    translationFocus: FocusRequester,
+    favoriteFocus: FocusRequester,
+    gainFocus: FocusRequester,
+    lyricsFocus: FocusRequester,
+    queueFocus: FocusRequester,
+    onInteraction: () -> Unit,
+    onSeekBy: (Long) -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onToggleFavorite: () -> Unit,
+    onToggleTranslation: () -> Unit,
+    onToggleLyrics: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onGainClick: () -> Unit,
+    onGainStep: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var progressFocused by remember { mutableStateOf(false) }
+    var trackWidthPx by remember { mutableStateOf(0) }
+    var elapsedWidthPx by remember { mutableStateOf(0) }
+
+    val latestPosition = rememberUpdatedState(positionMs)
+    val latestOnSeek = rememberUpdatedState(onSeekBy)
+    val latestOnInteraction = rememberUpdatedState(onInteraction)
+
+    // 渐变 Brush 缓存在重组之外，避免每次重组重建 SkShader、整条全宽渐变重画。
+    val scrim = remember {
+        Brush.verticalGradient(
+            0f to Color.Transparent,
+            0.38f to Color(0x2B090D0C),
+            1f to Color(0xA3090D0C),
+        )
+    }
+
+    val elapsedLabel by remember { derivedStateOf { PlayerMath.formatTime(latestPosition.value()) } }
+    val remainingLabel by remember(durationMs) {
+        derivedStateOf { "-" + PlayerMath.formatTime((durationMs - latestPosition.value()).coerceAtLeast(0L)) }
+    }
+
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(PlayerMetrics.BAR_HEIGHT.dp)
+            .background(scrim),
+    ) {
+        Box(Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = PlayerMetrics.BAR_PADDING_H.dp)) {
+            // 三圆钮列：译文 / 收藏 / 音频增益（竖胶囊）。右缘 1840，间距 24。
+            // Row 以底边为基准：高度由增益槽撑到 234，底边 = 栏顶 780 + 17 + 70 = 867；
+            // 上移 147 = BUTTONS_TOP + BUTTON_SIZE - GAIN_CAPSULE_HEIGHT，翻译/收藏仍在 797..867。
+            Row(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(
+                        y = (PlayerMetrics.BUTTONS_TOP + PlayerMetrics.BUTTON_SIZE -
+                            PlayerMetrics.GAIN_CAPSULE_HEIGHT).dp,
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(PlayerMetrics.BUTTON_GAP.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                PlayerCircleIconButton(
+                    icon = PlayerCircleIconSpec.Asset(R.drawable.player_translate),
+                    iconSize = 42.dp,
+                    description = if (showTranslation) "关闭译文" else "显示译文",
+                    selected = showTranslation,
+                    // 2026-12-24：开启态改成「开关」样式，与底部歌词开关一致——
+                    // 未聚焦选中 = 白 31% 圆底 + 白色图标；关闭 = 白 8% 圆底 + 白色图标；
+                    // 只有聚焦才是纯白底 + 深色图标（不再默认纯白，视觉上不抢焦点）。
+                    selectedAlpha = 0.31f,
+                    unfocusedContentColor = PlayerColors.Text,
+                    focusRequester = translationFocus,
+                    upFocus = FocusRequester.Cancel,
+                    downFocus = progressFocus,
+                    rightFocus = favoriteFocus,
+                    onFocus = onInteraction,
+                    onClick = {
+                        onInteraction()
+                        onToggleTranslation()
+                    },
+                )
+                PlayerCircleIconButton(
+                    icon = PlayerCircleIconSpec.Asset(
+                        if (favorite) R.drawable.player_favorite_filled else R.drawable.player_favorite
+                    ),
+                    iconSize = 30.dp,
+                    description = if (favorite) "取消收藏当前歌曲" else "收藏当前歌曲",
+                    selected = favorite,
+                    focusRequester = favoriteFocus,
+                    upFocus = FocusRequester.Cancel,
+                    downFocus = progressFocus,
+                    leftFocus = translationFocus,
+                    rightFocus = gainFocus,
+                    onFocus = onInteraction,
+                    onClick = {
+                        onInteraction()
+                        onToggleFavorite()
+                    },
+                )
+                // 音频增益：只放大本应用自己的输出（软件 PCM 增益），不动电视全局音量。
+                // 焦点节点固定 70×234；展开时方向键由节点吞掉调级（↑ +1 / ↓ −1），OK 仍走 clickable 开合。
+                GainCapsuleButton(
+                    gainLevel = gainLevel,
+                    expanded = gainExpanded,
+                    focusRequester = gainFocus,
+                    upFocus = FocusRequester.Cancel,
+                    downFocus = progressFocus,
+                    leftFocus = favoriteFocus,
+                    description = "音频增益，当前 ${audioGainLabel(gainLevel)}",
+                    onFocus = onInteraction,
+                    onClick = onGainClick,
+                    onStep = onGainStep,
+                    onInteraction = onInteraction,
+                )
+            }
+
+            // 进度条 + 时间：x=80..1840，轨道 y=897..911；相对栏顶偏移 84。
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .offset(y = PlayerMetrics.PROGRESS_TOP.dp)
+                    .height(PlayerMetrics.PROGRESS_ROW_HEIGHT.dp),
+            ) {
+                Canvas(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(PlayerMetrics.PROGRESS_CANVAS_HEIGHT.dp)
+                        .onSizeChanged { trackWidthPx = it.width }
+                        .focusProperties {
+                            up = translationFocus
+                            down = lyricsFocus
+                        }
+                        .focusRequester(progressFocus)
+                        .onFocusChanged {
+                            progressFocused = it.isFocused
+                            if (it.isFocused) latestOnInteraction.value()
+                        }
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (event.key) {
+                                Key.DirectionLeft -> {
+                                    latestOnSeek.value(-10_000L)
+                                    latestOnInteraction.value()
+                                    true
+                                }
+
+                                Key.DirectionRight -> {
+                                    latestOnSeek.value(10_000L)
+                                    latestOnInteraction.value()
+                                    true
+                                }
+
+                                else -> false
+                            }
+                        }
+                        .pointerInput(durationMs) {
+                            if (durationMs > 0L) {
+                                detectTapGestures { offset ->
+                                    val current = latestPosition.value()
+                                    val target = (durationMs * (offset.x / size.width).coerceIn(0f, 1f)).toLong()
+                                    latestOnSeek.value(target - current)
+                                    latestOnInteraction.value()
+                                }
+                            }
+                        }
+                        .focusable()
+                        .semantics {
+                            contentDescription = "播放进度 $elapsedLabel / ${PlayerMath.formatTime(durationMs)}"
+                        },
+                ) {
+                    val fraction = PlayerMath.progressFraction(latestPosition.value(), durationMs)
+                    val centerY = size.height / 2f
+                    val playedX = size.width * fraction
+                    val trackHeight = PlayerMetrics.PROGRESS_TRACK_HEIGHT.dp.toPx()
+                    val radius = trackHeight / 2f
+                    val thumbHeight = PlayerMetrics.PROGRESS_THUMB_HEIGHT.dp.toPx()
+                    val thumbHalf = thumbHeight / 2f
+
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.20f),
+                        start = Offset(radius, centerY),
+                        end = Offset(size.width - radius, centerY),
+                        strokeWidth = trackHeight,
+                        cap = StrokeCap.Round,
+                    )
+                    if (playedX > 0f) {
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.45f),
+                            start = Offset(radius, centerY),
+                            end = Offset((playedX - radius).coerceAtLeast(radius), centerY),
+                            strokeWidth = trackHeight,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                    if (progressFocused) {
+                        val haloWidth = PlayerMetrics.PROGRESS_HALO_WIDTH.dp.toPx()
+                        val haloHeight = PlayerMetrics.PROGRESS_HALO_HEIGHT.dp.toPx()
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.20f),
+                            topLeft = Offset(playedX - haloWidth / 2f, centerY - haloHeight / 2f),
+                            size = Size(haloWidth, haloHeight),
+                            cornerRadius = CornerRadius(haloWidth / 2f),
+                        )
+                    }
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.80f),
+                        start = Offset(playedX, centerY - thumbHalf),
+                        end = Offset(playedX, centerY + thumbHalf),
+                        strokeWidth = PlayerMetrics.PROGRESS_THUMB_WIDTH.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
+
+                Box(Modifier.fillMaxWidth().padding(top = PlayerMetrics.TIME_TOP.dp)) {
+                    StretchedText(
+                        elapsedLabel,
+                        color = Color.White.copy(alpha = PlayerMetrics.TIME_ALPHA),
+                        fontSize = PlayerMetrics.TIME_SIZE.sp,
+                        lineHeight = 32.sp,
+                        fontFamily = PlayerFontFamily,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .onSizeChanged { elapsedWidthPx = it.width }
+                            .offset {
+                                val fraction = PlayerMath.progressFraction(latestPosition.value(), durationMs)
+                                val maxX = (trackWidthPx - elapsedWidthPx).coerceAtLeast(0)
+                                val centered = trackWidthPx * fraction - elapsedWidthPx / 2f
+                                IntOffset(centered.roundToInt().coerceIn(0, maxX), 0)
+                            },
+                    )
+                    StretchedText(
+                        remainingLabel,
+                        color = Color.White.copy(alpha = PlayerMetrics.TIME_ALPHA),
+                        fontSize = PlayerMetrics.TIME_SIZE.sp,
+                        lineHeight = 32.sp,
+                        fontFamily = PlayerFontFamily,
+                        maxLines = 1,
+                        modifier = Modifier.align(Alignment.TopEnd),
+                    )
+                }
+            }
+
+            // 歌词 / 队列胶囊：左=歌词开关，右=打开现有全屏队列封面流。
+            PlayerLyricsQueuePill(
+                showLyrics = showLyrics,
+                queueCount = queueCount,
+                lyricsFocus = lyricsFocus,
+                queueFocus = queueFocus,
+                upFocus = progressFocus,
+                onInteraction = onInteraction,
+                onToggleLyrics = onToggleLyrics,
+                onOpenQueue = onOpenQueue,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(y = PlayerMetrics.PILL_TOP.dp),
+            )
+        }
+    }
+}
+
+/**
+ * 歌词 / 队列分段胶囊（p3 局部图）。
+ *
+ * 外层 172×70、白 8% 只是常显背景，不是焦点节点/语义节点；内部左右两个 72×62 小胶囊各自可聚焦：
+ *  - 左「歌词」：开启且未聚焦时白 31% 底（约 #887A7A）+ 白图标，关闭时小胶囊透明、图标保留；
+ *  - 右「队列」：未聚焦透明 + 白图标，OK 打开现有全屏队列。
+ * 两 tab 聚焦时都是纯白底 + 深色图标（与 ui53 一致，不加外圈/缩放）；聚焦与点击都回调 onInteraction。
+ */
+@Composable
+private fun PlayerLyricsQueuePill(
+    showLyrics: Boolean,
+    queueCount: Int,
+    lyricsFocus: FocusRequester,
+    queueFocus: FocusRequester,
+    upFocus: FocusRequester,
+    onInteraction: () -> Unit,
+    onToggleLyrics: () -> Unit,
+    onOpenQueue: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var lyricsFocused by remember { mutableStateOf(false) }
+    var queueFocused by remember { mutableStateOf(false) }
+    val outerShape = RoundedCornerShape((PlayerMetrics.PILL_HEIGHT / 2f).dp)
+    val tabShape = RoundedCornerShape((PlayerMetrics.PILL_TAB_HEIGHT / 2f).dp)
+    Box(
+        modifier
+            .size(PlayerMetrics.PILL_WIDTH.dp, PlayerMetrics.PILL_HEIGHT.dp)
+            .clip(outerShape)
+            .background(Color.White.copy(alpha = 0.08f)),
+    ) {
+        // 左：歌词开关 tab。
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = PlayerMetrics.PILL_INSET.dp)
+                .size(PlayerMetrics.PILL_TAB_WIDTH.dp, PlayerMetrics.PILL_TAB_HEIGHT.dp)
+                .clip(tabShape)
+                .background(
+                    when {
+                        lyricsFocused -> FocusContainerColor
+                        showLyrics -> Color.White.copy(alpha = 0.31f)
+                        else -> Color.Transparent
+                    }
+                )
+                .focusProperties {
+                    up = upFocus
+                    down = FocusRequester.Cancel
+                    left = FocusRequester.Cancel
+                    right = queueFocus
+                }
+                .focusRequester(lyricsFocus)
+                .onFocusChanged {
+                    lyricsFocused = it.isFocused
+                    if (it.isFocused) onInteraction()
+                }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    onInteraction()
+                    onToggleLyrics()
+                }
+                .semantics {
+                    contentDescription = if (showLyrics) "隐藏歌词" else "显示歌词"
+                    selected = showLyrics
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.player_lyrics),
+                contentDescription = null,
+                tint = if (lyricsFocused) FocusContentColor else PlayerColors.Text,
+                modifier = Modifier.size(28.dp),
+            )
+        }
+        // 右：播放队列 tab（动作焦点；聚焦时整块变白、图标反色）。
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = (PlayerMetrics.PILL_WIDTH - PlayerMetrics.PILL_INSET - PlayerMetrics.PILL_TAB_WIDTH).dp)
+                .size(PlayerMetrics.PILL_TAB_WIDTH.dp, PlayerMetrics.PILL_TAB_HEIGHT.dp)
+                .clip(tabShape)
+                .background(if (queueFocused) FocusContainerColor else Color.Transparent)
+                .focusProperties {
+                    up = upFocus
+                    down = FocusRequester.Cancel
+                    left = lyricsFocus
+                    right = FocusRequester.Cancel
+                }
+                .focusRequester(queueFocus)
+                .onFocusChanged {
+                    queueFocused = it.isFocused
+                    if (it.isFocused) onInteraction()
+                }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    onInteraction()
+                    onOpenQueue()
+                }
+                .semantics {
+                    contentDescription = "播放队列，共 $queueCount 首"
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.player_queue),
+                contentDescription = null,
+                tint = if (queueFocused) FocusContentColor else PlayerColors.Text,
+                modifier = Modifier.size(32.dp),
+            )
+        }
+    }
+}
+
+/** 增益级别的展示文案：0 级 = 关闭，其余为「+N dB」。 */
+fun audioGainLabel(level: Int): String =
+    if (level <= 0) "关闭" else "+$level dB"
+
+/**
+ * 音频增益竖胶囊。
+ *
+ * 焦点节点固定为槽 70×234（x=1770..1840 / y=633..867，始终是同一个节点，展开/收起不换节点、
+ * 不丢焦点）；可视胶囊在槽内底部对齐，高度在 70（圆钮）↔ 234（长胶囊）之间动画。
+ *
+ * - 展开：整个胶囊都是填充范围，填充高度 = 234 × level/20，自下而上、胶囊圆角裁切，20 档连续步进；
+ *   填充色 #F5F2EC，图标盖在填充之上。顶部 70×70 圆始终是「白 8% + 黑 2%→10% 纵向渐变」的
+ *   半透明层，聚焦也不换纯白底；0 档用 Canvas 喇叭（PlayerColors.Text@0.92），>0 档用
+ *   player_gain 蒙版 tint GainRed（#FC3049）。
+ * - 收起：还原三圆样式——未聚焦 0 档白 8% 圆底 + 浅色喇叭；未聚焦 >0 白 16% 选中底 + 红图标；
+ *   聚焦 #F5F2EC 圆底 + 深色喇叭（0 档）/ 红图标（>0）。
+ * - 展开时方向键在本节点被吞掉：↑ = +1、↓ = −1（并续期控制栏），←/→ 只续期并吞掉；长按重复同样
+ *   逐次生效；焦点不离开节点。OK/Enter 不在这里处理，继续落到 clickable；Back 交 PlayerScreen 根节点。
+ * - 展开/收起由同一个 expandProgress 驱动：胶囊高度、顶部圆暗化、收起态底色叠加、填充高度与
+ *   0 档图标颜色一起过渡；填充在展开过程中从 0 长到 234 × level/20。
+ */
+@Composable
+private fun GainCapsuleButton(
+    gainLevel: Int,
+    expanded: Boolean,
+    focusRequester: FocusRequester,
+    upFocus: FocusRequester,
+    downFocus: FocusRequester,
+    leftFocus: FocusRequester,
+    description: String,
+    onFocus: () -> Unit,
+    onClick: () -> Unit,
+    onStep: (Int) -> Unit,
+    onInteraction: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    // 长按方向键会连续触发；回调用 rememberUpdatedState 取最新值，避免持有一帧前的回调。
+    val latestOnInteraction = rememberUpdatedState(onInteraction)
+    val latestOnStep = rememberUpdatedState(onStep)
+    val latestOnClick = rememberUpdatedState(onClick)
+    val latestOnFocus = rememberUpdatedState(onFocus)
+
+    // 目标电视 animator_duration_scale = 0.5×：nominal 400ms → 体感约 200ms；填充 nominal 200ms → 约 100ms。
+    val expandProgress by animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = tween(durationMillis = PlayerMetrics.GAIN_EXPAND_MS, easing = FastOutSlowInEasing),
+        label = "gainExpand",
+    )
+    val animatedFillHeight by animateFloatAsState(
+        targetValue = gainFillHeightPx(gainLevel),
+        animationSpec = tween(durationMillis = PlayerMetrics.GAIN_FILL_MS, easing = FastOutSlowInEasing),
+        label = "gainFillHeight",
+    )
+
+    // 可视胶囊高度：70（圆钮）→ 234（长胶囊）。
+    val capsuleHeight = PlayerMetrics.GAIN_TOP_CIRCLE +
+        (PlayerMetrics.GAIN_CAPSULE_HEIGHT - PlayerMetrics.GAIN_TOP_CIRCLE) * expandProgress
+
+    // 收起态圆底：聚焦纯白 / 选中白 16% / 默认白 8%；展开态轨道统一白 8%，中间随展开进度过渡。
+    val collapsedTrack = when {
+        focused -> FocusContainerColor
+        gainLevel > 0 -> Color.White.copy(alpha = 0.16f)
+        else -> Color.White.copy(alpha = 0.08f)
+    }
+    val expandedTrack = Color.White.copy(alpha = 0.08f)
+    val trackColor = lerp(collapsedTrack, expandedTrack, expandProgress)
+
+    // 图标颜色：>0 固定红色；0 档在收起态（聚焦深色 / 未聚焦浅色）与展开态浅色之间随进度过渡。
+    val collapsedIconColor = when {
+        gainLevel > 0 -> PlayerColors.GainRed
+        focused -> FocusContentColor
+        else -> PlayerColors.Text.copy(alpha = 0.92f)
+    }
+    val expandedIconColor =
+        if (gainLevel > 0) PlayerColors.GainRed else PlayerColors.Text.copy(alpha = 0.92f)
+    val iconColor = lerp(collapsedIconColor, expandedIconColor, expandProgress)
+    val icon = if (gainLevel > 0) {
+        PlayerCircleIconSpec.Asset(R.drawable.player_gain)
+    } else {
+        PlayerCircleIconSpec.Speaker
+    }
+
+    Box(
+        Modifier
+            .size(PlayerMetrics.GAIN_CAPSULE_WIDTH.dp, PlayerMetrics.GAIN_CAPSULE_HEIGHT.dp)
+            .focusProperties {
+                up = upFocus
+                down = downFocus
+                left = leftFocus
+                right = FocusRequester.Cancel
+            }
+            .focusRequester(focusRequester)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) latestOnFocus.value()
+            }
+            .onPreviewKeyEvent { event ->
+                if (!expanded) return@onPreviewKeyEvent false
+                val isDirection = event.key == Key.DirectionUp ||
+                    event.key == Key.DirectionDown ||
+                    event.key == Key.DirectionLeft ||
+                    event.key == Key.DirectionRight
+                if (!isDirection) return@onPreviewKeyEvent false
+                if (event.type == KeyEventType.KeyDown) {
+                    when (event.key) {
+                        // 竖向胶囊：↑ 加、↓ 减（长按重复即逐级）。
+                        Key.DirectionUp -> latestOnStep.value(1)
+                        Key.DirectionDown -> latestOnStep.value(-1)
+                        // ←/→ 只续期控制栏，不调级。
+                        else -> Unit
+                    }
+                    latestOnInteraction.value()
+                }
+                // 展开时吞掉四个方向键（含长按重复与 KeyUp）：焦点留在增益节点；
+                // OK/Enter 不在此处理（落 clickable），Back 交给 PlayerScreen 根节点。
+                true
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {
+                latestOnInteraction.value()
+                latestOnClick.value()
+            }
+            .semantics {
+                contentDescription = description
+                this.selected = gainLevel > 0
+            },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        // 可视胶囊：底部对齐、圆角 35、高度随展开动画；整个胶囊都是填充范围。
+        Box(
+            Modifier
+                .width(PlayerMetrics.GAIN_CAPSULE_WIDTH.dp)
+                .height(capsuleHeight.dp)
+                .clip(RoundedCornerShape(PlayerMetrics.GAIN_CAPSULE_RADIUS.dp))
+                .background(trackColor),
+        ) {
+            // 填充：234 × level/20，自下而上；乘以展开进度，让收起/展开时填充与胶囊一起过渡。
+            val fillHeight = animatedFillHeight * expandProgress
+            if (fillHeight > 0f) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(fillHeight.dp)
+                        .background(FocusContainerColor), // #F5F2EC
+                )
+            }
+            // 顶部 70×70 圆：展开态始终是「白 8% 底 + 黑 2%→10% 纵向渐变」的半透明层，聚焦也不变白；
+            // 收起时渐变随展开进度淡出。
+            if (expandProgress > 0f) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .size(PlayerMetrics.GAIN_TOP_CIRCLE.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Black.copy(
+                                    alpha = PlayerMetrics.GAIN_TOP_SHADE_TOP * expandProgress,
+                                ),
+                                1f to Color.Black.copy(
+                                    alpha = PlayerMetrics.GAIN_TOP_SHADE_BOTTOM * expandProgress,
+                                ),
+                            ),
+                        ),
+                )
+            }
+            // 图标盖在填充之上；0 档 Canvas 喇叭，>0 档 player_gain 蒙版（tint GainRed）。
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .size(PlayerMetrics.GAIN_TOP_CIRCLE.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                PlayerCircleIcon(icon, iconColor, 34.dp)
+            }
+        }
+    }
+}
+
+private sealed interface PlayerCircleIconSpec {
+    data class Asset(val res: Int) : PlayerCircleIconSpec
+    data object Speaker : PlayerCircleIconSpec
+}
+
+@Composable
+private fun PlayerCircleIconButton(
+    icon: PlayerCircleIconSpec,
+    iconSize: Dp,
+    description: String,
+    focusRequester: FocusRequester,
+    upFocus: FocusRequester,
+    downFocus: FocusRequester,
+    modifier: Modifier = Modifier,
+    leftFocus: FocusRequester? = null,
+    rightFocus: FocusRequester? = null,
+    selected: Boolean = false,
+    /** 选中（未聚焦）时的圆底白色浓度；翻译开关 0.31 与歌词开关一致，其余圆钮默认 0.16。 */
+    selectedAlpha: Float = 0.16f,
+    /** 未聚焦时的图标颜色；翻译开关用与歌词开关一致的纯白，其余默认 0.92 白。 */
+    unfocusedContentColor: Color = PlayerColors.Text.copy(alpha = 0.92f),
+    onFocus: () -> Unit,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val containerColor = when {
+        focused -> FocusContainerColor
+        selected -> Color.White.copy(alpha = selectedAlpha)
+        else -> Color.White.copy(alpha = 0.08f)
+    }
+    val contentColor = if (focused) FocusContentColor else unfocusedContentColor
+    Box(
+        modifier
+            .size(PlayerMetrics.BUTTON_SIZE.dp)
+            .clip(CircleShape)
+            .background(containerColor)
+            .focusProperties {
+                up = upFocus
+                down = downFocus
+                left = leftFocus ?: FocusRequester.Cancel
+                right = rightFocus ?: FocusRequester.Cancel
+            }
+            .focusRequester(focusRequester)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocus()
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .semantics {
+                contentDescription = description
+                this.selected = selected
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        PlayerCircleIcon(icon, contentColor, iconSize)
+    }
+}
+
+/** 新素材图标按 1080p 实际尺寸预烘焙的 alpha 蒙版 1:1 绘制；音频增益 0 档沿用 Canvas 喇叭，>0 档用 player_gain。 */
+@Composable
+private fun PlayerCircleIcon(icon: PlayerCircleIconSpec, color: Color, iconSize: Dp) {
+    when (icon) {
+        is PlayerCircleIconSpec.Asset -> Icon(
+            painter = painterResource(icon.res),
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(iconSize),
+        )
+
+        PlayerCircleIconSpec.Speaker -> Canvas(Modifier.size(iconSize)) {
+            val stroke = 2.8.dp.toPx()
+            val body = Path().apply {
+                moveTo(size.width * 0.09f, size.height * 0.38f)
+                lineTo(size.width * 0.26f, size.height * 0.38f)
+                lineTo(size.width * 0.48f, size.height * 0.15f)
+                lineTo(size.width * 0.48f, size.height * 0.85f)
+                lineTo(size.width * 0.26f, size.height * 0.62f)
+                lineTo(size.width * 0.09f, size.height * 0.62f)
+                close()
+            }
+            drawPath(body, color, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            val waveCenterX = size.width * 0.48f
+            val waveCenterY = size.height * 0.50f
+            listOf(0.24f, 0.42f).forEach { fraction ->
+                val radius = size.width * fraction
+                drawArc(
+                    color = color,
+                    startAngle = -46f,
+                    sweepAngle = 92f,
+                    useCenter = false,
+                    topLeft = Offset(waveCenterX - radius, waveCenterY - radius),
+                    size = Size(radius * 2f, radius * 2f),
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+            }
+        }
+    }
+}

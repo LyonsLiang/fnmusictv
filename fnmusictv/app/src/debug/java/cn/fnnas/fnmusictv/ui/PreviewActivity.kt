@@ -1,0 +1,403 @@
+package cn.fnnas.fnmusictv.ui
+
+import android.content.Context
+import android.content.res.Configuration
+import android.os.Bundle
+import android.util.DisplayMetrics
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import cn.fnnas.fnmusictv.data.LyricLine
+import cn.fnnas.fnmusictv.player.RepeatMode
+import cn.fnnas.fnmusictv.ui.components.NavTarget
+import cn.fnnas.fnmusictv.ui.screens.AlbumScreen
+import cn.fnnas.fnmusictv.ui.screens.ArtistScreen
+import cn.fnnas.fnmusictv.ui.screens.HomeCallbacks
+import cn.fnnas.fnmusictv.ui.screens.HomeContent
+import cn.fnnas.fnmusictv.ui.screens.PlayerCallbacks
+import cn.fnnas.fnmusictv.ui.screens.PlayerScreen
+import cn.fnnas.fnmusictv.ui.screens.PlayerUiState
+import cn.fnnas.fnmusictv.ui.theme.Palette
+
+/** 仅 debug 包：按 intent extra 渲染指定页面，用于离线截图比对。 */
+class PreviewActivity : ComponentActivity() {
+
+    override fun attachBaseContext(newBase: Context) {
+        // 与 MainActivity 相同的 1dp = 1px 基准，否则真机预览会按系统 density 放大一倍。
+        val cfg = Configuration(newBase.resources.configuration)
+        cfg.densityDpi = DisplayMetrics.DENSITY_MEDIUM
+        cfg.fontScale = 1f
+        super.attachBaseContext(newBase.createConfigurationContext(cfg))
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // 真机预览时复用已登录的会话，让封面 / 歌词走真实 NAS（Robolectric 里没有 token，会走占位）。
+        runCatching {
+            cn.fnnas.fnmusictv.data.FnSession.baseUrl =
+                cn.fnnas.fnmusictv.data.FnApi.normalizeBase(cn.fnnas.fnmusictv.data.Prefs.server)
+            cn.fnnas.fnmusictv.data.FnSession.token = cn.fnnas.fnmusictv.data.Prefs.token
+        }
+        val screen = intent?.getStringExtra("screen") ?: "home"
+        setContent {
+            Box(Modifier.fillMaxSize().background(Palette.Bg)) {
+                when (screen) {
+                    "album" -> {
+                        val album = MockData.home.recentAlbums.first()
+                        AlbumScreen(
+                            album = album,
+                            tracks = MockData.tracks,
+                            onPlay = {},
+                            onShuffle = {},
+                            onArtistClick = {},
+                        )
+                    }
+
+                    // 专辑详情页当前播放行：序号位显示 3 根波形（用于核对单条宽度/间隔）。
+                    "albumcurrent" -> {
+                        val album = MockData.home.recentAlbums.first()
+                        AlbumScreen(
+                            album = album,
+                            tracks = MockData.tracks,
+                            currentTrackGuid = MockData.tracks.getOrNull(1)?.guid,
+                            onPlay = {},
+                            onShuffle = {},
+                            onArtistClick = {},
+                        )
+                    }
+
+                    "player" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = MockData.tracks.first(),
+                            lyrics = MockData.lyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 1,
+                            positionMs = { 98_000L },
+                            durationMs = 245_000,
+                            isPlaying = true,
+                            shuffle = false,
+                            repeatMode = RepeatMode.Off,
+                        ),
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onToggleShuffle = {},
+                            onCycleRepeat = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                    )
+
+                    "playerref" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = MockData.referenceTrack,
+                            lyrics = MockData.referenceLyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 2,
+                            positionMs = { 3_000L },
+                            durationMs = 228_000,
+                            isPlaying = true,
+                            shuffle = false,
+                            repeatMode = RepeatMode.Off,
+                        ),
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onToggleShuffle = {},
+                            onCycleRepeat = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                    )
+
+                    "playerchrome" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = MockData.tracks.first(),
+                            lyrics = MockData.lyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 1,
+                            positionMs = { 98_000L },
+                            durationMs = 245_000,
+                            isPlaying = false,
+                            shuffle = true,
+                            repeatMode = RepeatMode.All,
+                            gainLevel = 6,
+                        ),
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onToggleShuffle = {},
+                            onCycleRepeat = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                        chromeInitiallyVisible = true,
+                    )
+
+                    // 音频增益胶囊展开态截图：0 / 7 / 20 档，整根 234 高胶囊都是填充范围。
+                    "playergain0" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = MockData.tracks.first(),
+                            lyrics = MockData.lyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 1,
+                            positionMs = { 98_000L },
+                            durationMs = 245_000,
+                            isPlaying = false,
+                            shuffle = true,
+                            repeatMode = RepeatMode.All,
+                            gainLevel = 0,
+                        ),
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onToggleShuffle = {},
+                            onCycleRepeat = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                        chromeInitiallyVisible = true,
+                        gainInitiallyExpanded = true,
+                    )
+
+                    "playergain7" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = MockData.tracks.first(),
+                            lyrics = MockData.lyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 1,
+                            positionMs = { 98_000L },
+                            durationMs = 245_000,
+                            isPlaying = false,
+                            shuffle = true,
+                            repeatMode = RepeatMode.All,
+                            gainLevel = 7,
+                        ),
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onToggleShuffle = {},
+                            onCycleRepeat = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                        chromeInitiallyVisible = true,
+                        gainInitiallyExpanded = true,
+                    )
+
+                    "playergain20" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = MockData.tracks.first(),
+                            lyrics = MockData.lyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 1,
+                            positionMs = { 98_000L },
+                            durationMs = 245_000,
+                            isPlaying = false,
+                            shuffle = true,
+                            repeatMode = RepeatMode.All,
+                            gainLevel = 20,
+                        ),
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onToggleShuffle = {},
+                            onCycleRepeat = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                        chromeInitiallyVisible = true,
+                        gainInitiallyExpanded = true,
+                    )
+
+                    // 歌词关闭：右侧歌词隐藏，左列（封面+歌名/歌手/波形）整体水平移到屏幕中线。
+                    "playerlyricsoff" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = MockData.tracks.first(),
+                            lyrics = MockData.lyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 1,
+                            positionMs = { 98_000L },
+                            durationMs = 245_000,
+                            isPlaying = false,
+                            shuffle = false,
+                            repeatMode = RepeatMode.Off,
+                            showLyrics = false,
+                        ),
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onToggleShuffle = {},
+                            onCycleRepeat = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                        chromeInitiallyVisible = true,
+                    )
+
+                    "playerqueue" -> {
+                        val progress = { 1f }
+                        androidx.compose.foundation.layout.Box(
+                            androidx.compose.ui.Modifier
+                                .fillMaxSize()
+                                .background(cn.fnnas.fnmusictv.ui.player.PlayerColors.Background)
+                        ) {
+                            cn.fnnas.fnmusictv.ui.player.PlayerCoverFlow(
+                                queue = MockData.tracks,
+                                browseIndex = 2,
+                                currentIndex = 2,
+                                isPlaying = true,
+                                queueTitle = "为你精选",
+                                slideOrigin = null,
+                                enterProgress = progress,
+                                otherCoversProgress = progress,
+                                otherCoversSettled = true,
+                                labelProgress = progress,
+                                labelSettled = true,
+                                focusRequester = androidx.compose.runtime.remember {
+                                    androidx.compose.ui.focus.FocusRequester()
+                                },
+                                snapScroll = false,
+                                onMove = {},
+                                onConfirm = {},
+                                onBack = {},
+                            )
+                        }
+                    }
+
+                    "login" -> cn.fnnas.fnmusictv.ui.screens.LoginScreen(
+                        initial = cn.fnnas.fnmusictv.ui.screens.LoginFormState(
+                            server = "192.168.1.100:5666",
+                            username = "admin",
+                            hasSavedPassword = true,
+                            remember = true,
+                            useHttps = false,
+                            history = listOf(
+                                cn.fnnas.fnmusictv.ui.screens.LoginHistoryEntry(
+                                    "192.168.1.100:5666",
+                                    "admin",
+                                    false,
+                                ),
+                            ),
+                        ),
+                        busy = false,
+                        error = null,
+                        onSubmit = {},
+                    )
+
+                    // 与 am素材/登录页/登录页.png 同态：空表单、NAS 地址框聚焦、保持登录已勾选。
+                    "loginref" -> cn.fnnas.fnmusictv.ui.screens.LoginScreen(
+                        initial = cn.fnnas.fnmusictv.ui.screens.LoginFormState(
+                            server = "",
+                            username = "",
+                            hasSavedPassword = false,
+                            remember = true,
+                            useHttps = false,
+                        ),
+                        busy = false,
+                        error = null,
+                        onSubmit = {},
+                    )
+
+                    "artist" -> ArtistScreen(
+                        artist = MockData.sampleArtist,
+                        albums = MockData.home.recentAlbums,
+                        topAlbums = MockData.home.recentAlbums.take(2),
+                        tracks = MockData.tracks,
+                        onPlayAll = {},
+                        onOpenAlbum = {},
+                    )
+
+                    "queue" -> cn.fnnas.fnmusictv.ui.screens.QueueScreen(
+                        queue = MockData.tracks,
+                        currentIndex = 2,
+                        onSelect = {},
+                    )
+
+                    "settings" -> {
+                        val vm: AppViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+                        cn.fnnas.fnmusictv.ui.screens.SettingsScreen(vm)
+                    }
+
+                    "library" -> {
+                        val vm: AppViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+                        var ready by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                        androidx.compose.runtime.LaunchedEffect(Unit) {
+                            vm.loadLibrary()
+                            var waited = 0
+                            while (vm.libraryAlbums.isEmpty() && waited < 60) {
+                                kotlinx.coroutines.delay(200)
+                                waited++
+                            }
+                            vm.libraryAlbums.take(12).forEach { album ->
+                                cn.fnnas.fnmusictv.data.CoverLoader.load(
+                                    cn.fnnas.fnmusictv.data.FnHttp.coverUrl(album.coverId, 600)
+                                )
+                            }
+                            ready = true
+                        }
+                        if (ready) {
+                            PageWithNav(vm, NavTarget.Library) {
+                                cn.fnnas.fnmusictv.ui.screens.LibraryScreen(vm)
+                            }
+                        }
+                    }
+
+                    "search" -> {
+                        val vm: AppViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+                        vm.searchWhenReady("张")
+                        PageWithNav(vm, NavTarget.Search) {
+                            cn.fnnas.fnmusictv.ui.screens.SearchScreen(vm)
+                        }
+                    }
+
+                    // 没有歌曲播放时的「正在播放」页：am素材/没有歌曲播放时的“正在播放”页
+                    "nowplaying" -> {
+                        val vm: AppViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+                        PageWithNav(vm, NavTarget.NowPlaying) {
+                            cn.fnnas.fnmusictv.ui.screens.NowPlayingEmptyScreen()
+                        }
+                    }
+
+                    else -> HomeContent(
+                        home = MockData.home,
+                        selectedNav = NavTarget.Home,
+                        callbacks = HomeCallbacks(
+                            onHeroClick = {},
+                            onAlbumClick = {},
+                            onAlbumPlay = {},
+                            onTrackClick = {},
+                            onNavSelect = {},
+                        ),
+                    )
+                }
+            }
+        }
+    }
+}

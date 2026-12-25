@@ -1,0 +1,128 @@
+package cn.fnnas.fnmusictv
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.view.View
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w1920dp-h1080dp-mdpi")
+class HomeScreenshotTest {
+
+    @Test
+    fun renderHome() = render("home")
+
+    @Test
+    fun renderAlbum() = render("album")
+
+    @Test
+    fun renderAlbumCurrent() = render("albumcurrent")
+
+    @Test
+    fun renderPlayer() = render("player")
+
+    @Test
+    fun renderPlayerQueue() = render("playerqueue")
+
+    @Test
+    fun renderPlayerRef() = render("playerref")
+
+    @Test
+    fun renderPlayerChrome() = render("playerchrome")
+
+    @Test
+    fun renderPlayerGain0() = render("playergain0")
+
+    @Test
+    fun renderPlayerGain7() = render("playergain7")
+
+    @Test
+    fun renderPlayerGain20() = render("playergain20")
+
+    @Test
+    fun renderPlayerLyricsOff() = render("playerlyricsoff")
+
+    @Test
+    fun renderSettings() = render("settings", 3000)
+
+    @Test
+    fun renderArtist() = render("artist")
+
+    @Test
+    fun renderLibrary() = render("library", 9000)
+
+    @Test
+    fun renderSearch() = render("search", 9000)
+
+    @Test
+    fun renderQueue() = render("queue")
+
+    @Test
+    fun renderLogin() = render("login")
+
+    @Test
+    fun renderLoginRef() = render("loginref", 600)
+
+    /** 没有歌曲播放时的「正在播放」页（对照 `am素材/没有歌曲播放时的“正在播放”页`）。 */
+    @Test
+    fun renderNowPlayingEmpty() = render("nowplaying", 600)
+
+    private fun render(screen: String, waitMs: Long = 300) {
+        val intent = Intent(org.robolectric.RuntimeEnvironment.getApplication(), cn.fnnas.fnmusictv.ui.PreviewActivity::class.java)
+            .putExtra("screen", screen)
+        val controller = Robolectric.buildActivity(cn.fnnas.fnmusictv.ui.PreviewActivity::class.java, intent).setup()
+        val activity = controller.get()
+        idle()
+
+        val decor: View = activity.window.decorView
+        decor.measure(
+            View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+        )
+        decor.layout(0, 0, 1920, 1080)
+
+        var remaining = waitMs
+        while (remaining > 0) {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
+            Thread.sleep(20)
+            remaining -= 50
+        }
+        // 让挂起的重组/动画落地
+        repeat(40) {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16))
+        }
+        decor.measure(
+            View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+        )
+        decor.layout(0, 0, 1920, 1080)
+        idle()
+
+        val bitmap = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        decor.draw(canvas)
+
+        val out = File("build/screenshots")
+        out.mkdirs()
+        File(out, "$screen.png").outputStream().use { stream ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+        }
+    }
+
+    private fun idle() {
+        repeat(10) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(16)
+        }
+    }
+}
