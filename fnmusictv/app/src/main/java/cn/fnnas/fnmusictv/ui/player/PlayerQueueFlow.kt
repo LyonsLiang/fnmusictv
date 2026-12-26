@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +71,7 @@ import cn.fnnas.fnmusictv.data.FnHttp
 import cn.fnnas.fnmusictv.data.Track
 import cn.fnnas.fnmusictv.ui.components.PlayingWaveform
 import cn.fnnas.fnmusictv.ui.components.StretchedText
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -132,6 +134,13 @@ fun PlayerCoverFlow(
         val coverSize = PlayerMetrics.COVER_SIZE.dp
         val coverTop = PlayerMetrics.FLOW_TOP.dp
         val coverSizePx = with(density) { coverSize.toPx() }
+        // 与下方条目 layout 使用同一套取整：非聚焦槽宽 = coverSizePx、聚焦槽宽 = coverSizePx + focusExtraPx、
+        // 槽间距 = FLOW_GAP。焦点切换前重设滚动锚点时会用到这些几何量。
+        val coverSlotPx = coverSizePx.roundToInt()
+        val flowGapPx = with(density) { PlayerMetrics.FLOW_GAP.dp.toPx() }
+        val focusExtraPx: Float =
+            (((PlayerMetrics.FLOW_FOCUS_SCALE - 1f) * coverSizePx / 2f).roundToInt() * 2).toFloat()
+        val queuePitchPx = coverSlotPx + flowGapPx
         // 聚焦封面围绕中心放大，顶部会高出布局顶 (scale - 1) × coverSize / 2 ≈ 24px。
         // 给 LazyRow 留出裁剪余量（spring 会轻微回弹，再留 1px），避免聚焦封面顶部被裁。
         val clipExtra = (ceil((PlayerMetrics.FLOW_FOCUS_SCALE - 1f) * PlayerMetrics.COVER_SIZE / 2f) + 1f).dp
@@ -154,12 +163,48 @@ fun PlayerCoverFlow(
         )
         val listState = testListState ?: rememberedListState
         var listInitialized by remember { mutableStateOf(false) }
+        // 记录上一次完成布局的焦点下标。焦点切换时，LazyList 会用旧的滚动锚点（通常是旧焦点）重新测量；
+        // 当新焦点在旧焦点左侧时，新聚焦槽变宽 48px 会把旧焦点往右推，列表为保持旧焦点不动会自动
+        // scroll +48，把新目标连同画面整体向左推 24px——这就是「向左翻先反向再回来」的回弹。
+        // 在重组应用后、布局测量前，把锚点改到新目标并保持物理 scroll 不变（详见
+        // [reanchorBeforeFocusChange]），新旧焦点只会朝行进方向移动，即可消除这次反向补偿。
+        val lastFocusedRef = remember { mutableStateOf(browseIndex) }
+        // 预锚定时如果旧动画仍在跑，LazyList 会额外起一个中断协程；新动画要等它收尾后再开始，
+        // 否则可能被它取消后停在原地。慢速单步（未滚动）不需要等，避免白白多延迟一帧。
+        val waitForScrollCancelRef = remember { mutableStateOf(false) }
+        SideEffect {
+            val old = lastFocusedRef.value
+            if (old != browseIndex) {
+                val wasScrolling = listState.isScrollInProgress
+                // 返回键归位走瞬时居中，不要插入预锚定帧。
+                val didReanchor = !snapScroll && reanchorBeforeFocusChange(
+                        state = listState,
+                        oldFocus = old,
+                        newFocus = browseIndex,
+                        itemCount = queue.size,
+                        pitchPx = queuePitchPx,
+                        focusExtraPx = focusExtraPx,
+                    )
+                // 只有本次确实重锚、且当时旧动画还在跑，才需要等取消协程收尾；
+                // 右切 / 慢速单步 / 无重锚的左跳保持原来的起滚时机。
+                waitForScrollCancelRef.value = didReanchor && wasScrolling
+                lastFocusedRef.value = browseIndex
+            }
+        }
         // 记住上一次的浏览序号：只有「用户主动左右翻」才用动画滚动；
         // 由返回键触发的「滑回当前曲」用瞬时定位——动画滚动期间会吞掉方向键，
         // 会让用户觉得第一下返回之后列表就不能再左右翻了。
         LaunchedEffect(browseIndex, queue.size) {
             if (queue.isEmpty()) return@LaunchedEffect
             val target = browseIndex.coerceIn(queue.indices)
+            if (waitForScrollCancelRef.value) {
+                // 等预锚定触发的取消协程 / 旧动画收尾，避免新动画被取消后「按住不动」。
+                withFrameNanos { }
+                while (listState.isScrollInProgress) {
+                    withFrameNanos { }
+                }
+                waitForScrollCancelRef.value = false
+            }
             // snapScroll 不进 key：它只是「这次变化要不要瞬时定位」的标志。
             if (!listInitialized || snapScroll) {
                 // 首次打开 / 返回键归位：都直接**瞬时居中**，不做滚动动画。
@@ -508,6 +553,56 @@ private fun QueueLabelLine(
         }
     }
 }
+/**
+ * 焦点向左切换前，把 LazyList 的滚动锚点放到**新焦点**上并保持当前物理滚动位置不变。
+ *
+ * 背景：LazyRow 的每个条目槽宽随焦点变化（聚焦 588px、非聚焦 540px，差 48px）。Compose 在重新测量时
+ * 会以 `firstVisibleItemIndex / firstVisibleItemScrollOffset` 所指的项为锚点。翻到左侧时，旧焦点（在
+ * 新目标右边）正好是当时的锚点：新聚焦槽变宽 48px 会把旧焦点顶右，LazyList 为保持旧焦点位置不动会
+ * 自动把 scroll 加 48，于是新目标与画面先整体向左退 24px（目标中心 -580 → -604），再被滚动动画拉回
+ * 右侧中线——观感就是「向左翻先轻微回弹一下」；快速连按时每按一次都插入一次这种反向补偿，回弹更明显。
+ *
+ * 修法：在布局测量之前，把锚点改成新目标本身，并让布局后的物理 scroll 与当前完全相同。这样：
+ *  - 新目标左缘不动（raw 不变），槽宽 540→588，中心向行进方向（右）移 24px；
+ *  - 旧焦点失焦后槽宽 588→540，中心同样向右移 24px；
+ *  - 其余可见封面（旧焦点两侧的外围项）位置完全不动。
+ * 也就是整行没有任何一项向左退，随后滚动动画再把目标拉到中线。右侧翻页（新焦点在右）原来就不会反向
+ * 补偿，这里保持原逻辑不动。
+ *
+ * 只在相邻翻页 / 少量连按时使用；返回键归位、换队列等整段跳转仍走原先的定位路径。
+ */
+internal fun reanchorBeforeFocusChange(
+    state: androidx.compose.foundation.lazy.LazyListState,
+    oldFocus: Int,
+    newFocus: Int,
+    itemCount: Int,
+    pitchPx: Float,
+    focusExtraPx: Float,
+): Boolean {
+    if (newFocus == oldFocus) return false
+    // 只有焦点向左移时，旧焦点才会成为「挡在新目标右侧」的锚点并触发 +48 反向补偿。
+    // 向右翻时锚点在新目标左侧，槽宽变化只让目标/旧焦点朝行进方向移动，保持原逻辑即可。
+    if (newFocus > oldFocus) return false
+    if (itemCount <= 0) return false
+    if (state.layoutInfo.totalItemsCount == 0) return false
+    // 整段跳转（返回键归位 / 换队列）不做预锚定，避免把锚点放到离视口很远的位置。
+    // 6 足以覆盖同一帧内连续快速按键（通常 1～3 次），又不会让返回归位这类大跳变走这里。
+    if (abs(newFocus - oldFocus) > 6) return false
+    val anchorIndex = state.firstVisibleItemIndex
+    val anchorOffset = state.firstVisibleItemScrollOffset
+    // 当前布局下锚点项的内容起点（与 LazyListItemInfo.offset 同一套坐标系，不含 contentPadding）：
+    // 只有位于旧焦点之后的项，才会因为旧聚焦槽多出来的 focusExtraPx 而右移。
+    val scroll = pitchPx * anchorIndex +
+        (if (anchorIndex > oldFocus) focusExtraPx else 0f) +
+        anchorOffset
+    // 物理 scroll 保持原值；锚点必须 <= 新目标，这样它前面没有聚焦槽，内容起点就是 pitch * newAnchor。
+    // 优先让偏移非负，避免依赖负的 firstVisibleItemScrollOffset 语义。
+    val clampedScroll = scroll.coerceIn(0f, pitchPx * (itemCount - 1).coerceAtLeast(0))
+    val newAnchor = minOf(newFocus, (clampedScroll / pitchPx).toInt()).coerceAtLeast(0)
+    state.requestScrollToItem(newAnchor, (clampedScroll - pitchPx * newAnchor).roundToInt())
+    return true
+}
+
 /**
  * 瞬时把第 [target] 项定到**视口正中**（返回键归位用）。
  *
