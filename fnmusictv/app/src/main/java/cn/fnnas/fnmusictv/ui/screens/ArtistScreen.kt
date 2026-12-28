@@ -41,6 +41,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -280,6 +281,25 @@ fun ArtistScreen(
             ),
         )
     }
+    // 竖向渐变跟随内容位置（写真本身固定不动）：默认视口顶部透明、底部暗；滚动到代表专辑时，
+    // 原本在下面的暗部随歌曲排行一起上移，保证「歌曲气泡所在区域更暗」，始终能清楚看到气泡。
+    val sectionHeightsPx = remember(topAlbums.isEmpty(), density.density) {
+        buildList {
+            add(with(density) { 702.dp.toPx() })   // 标题行
+            add(with(density) { 327.dp.toPx() })   // 歌曲排行（标签 + 两行气泡）
+            if (topAlbums.isNotEmpty()) {
+                add(with(density) { 118.dp.toPx() }) // 代表专辑标题
+                add(with(density) { 600.dp.toPx() }) // 代表专辑卡片
+            }
+            add(with(density) { 118.dp.toPx() })   // 专辑标题
+        }
+    }
+    fun contentScrollOffsetPx(): Float {
+        var offset = scroll.firstVisibleItemScrollOffset.toFloat()
+        val before = minOf(scroll.firstVisibleItemIndex, sectionHeightsPx.size)
+        for (i in 0 until before) offset += sectionHeightsPx[i]
+        return offset
+    }
 
     Box(Modifier.fillMaxSize().background(Palette.Bg)) {
         // 2026-12-28：歌手写真固定铺满整屏，不随内容滚动；渐变压暗歌曲区域，同时保留电影感。
@@ -292,18 +312,16 @@ fun ArtistScreen(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.00f to Color(0x00000000),
-                        0.22f to Color(0x1A000000),
-                        0.42f to Color(0x4D000000),
-                        0.55f to Color(0x80000000),
-                        0.68f to Color(0xB3000000),
-                        0.76f to Color(0xC0000000),
-                        0.90f to Color(0xCC000000),
-                        1.00f to Color(0xD9000000),
+                .drawBehind {
+                    val offset = contentScrollOffsetPx()
+                    drawRect(
+                        Brush.verticalGradient(
+                            colorStops = ARTIST_BACKDROP_STOPS,
+                            startY = -offset,
+                            endY = size.height - offset,
+                        )
                     )
-                )
+                }
         )
 
         CompositionLocalProvider(LocalBringIntoViewSpec provides focusScrollSpec) {
@@ -773,6 +791,18 @@ private val HERO_CIRCLE_SIZE = 68.dp
 
 /** 代表专辑大卡高度（不随这次改版变化，仅给焦点滚动 spec 识别用）。 */
 private val FEATURED_CARD_HEIGHT = 600.dp
+
+/** 歌手页固定写真上的竖向遮罩：跟随内容滚动；顶部透明 → 歌曲气泡区域更暗 → 下部隐约可见写真。 */
+private val ARTIST_BACKDROP_STOPS = arrayOf(
+    0.00f to Color(0x00000000),
+    0.22f to Color(0x1A000000),
+    0.42f to Color(0x4D000000),
+    0.55f to Color(0x80000000),
+    0.68f to Color(0xB3000000),
+    0.76f to Color(0xC0000000),
+    0.90f to Color(0xCC000000),
+    1.00f to Color(0xD9000000),
+)
 
 /** 歌曲排行所在的 LazyColumn item index（0 = 标题行）。 */
 private const val RANK_ITEM_INDEX = 1
