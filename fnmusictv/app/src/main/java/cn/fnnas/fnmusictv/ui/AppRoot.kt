@@ -234,18 +234,19 @@ private fun AppRootContent(vm: AppViewModel) {
 
                     is Overlay.Artist -> {
                         val detail = vm.artistDetail
+                        val artist = detail?.artist
+                        val albums = detail?.albums.orEmpty()
                         val rawTracks = detail?.tracks.orEmpty()
-                        // 「歌曲排行」按收听次数排序；数据回来前先按原序显示。
-                        val rankedTracks = androidx.compose.runtime.produceState(
-                            initialValue = rawTracks,
-                            rawTracks,
-                        ) { value = vm.artistRankedTracks(rawTracks) }.value
-                        // 「代表专辑」= 带 Apple Music 编辑手记的专辑（哈希固定取两张）；介绍数据后到也没关系，会自动重组。
-                        val featured = remember(detail, vm.intros) { vm.introAlbums(detail?.albums.orEmpty()) }
+                        // 「歌曲排行」按播放计数快照排序（冷启动时拉一次，见 AppViewModel.refreshPlayCounts）；
+                        // 进入歌手页不再发网络请求，快照 / 曲目后到时会自动重组。
+                        val rankedTracks = remember(rawTracks, vm.playCounts) { vm.artistRankedTracks(rawTracks) }
+                        // 「代表专辑」：陶喆固定《黑色柳丁》《I'm O.K.》；其它歌手 = 带 Apple Music 编辑手记的专辑
+                        // （哈希固定取两张）；介绍数据后到也没关系，会自动重组。
+                        val featured = remember(artist, albums, vm.intros) { vm.featuredAlbums(artist, albums) }
                         val featuredIntros = remember(featured, vm.intros) { featured.map { vm.introOf(it) } }
                         ArtistScreen(
-                            artist = detail?.artist,
-                            albums = detail?.albums.orEmpty(),
+                            artist = artist,
+                            albums = albums,
                             topAlbums = featured,
                             topAlbumIntros = featuredIntros,
                             tracks = rankedTracks,

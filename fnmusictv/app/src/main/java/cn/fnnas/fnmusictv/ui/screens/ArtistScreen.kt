@@ -1,85 +1,98 @@
 package cn.fnnas.fnmusictv.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.fnnas.fnmusictv.data.Album
 import cn.fnnas.fnmusictv.data.Artist
 import cn.fnnas.fnmusictv.data.Cover
 import cn.fnnas.fnmusictv.data.FnHttp
 import cn.fnnas.fnmusictv.data.Track
-import cn.fnnas.fnmusictv.ui.ArtistAlbumEntry
 import cn.fnnas.fnmusictv.ui.AppViewModel
-import cn.fnnas.fnmusictv.ui.PlayerReturn
+import cn.fnnas.fnmusictv.ui.ArtistAlbumEntry
 import cn.fnnas.fnmusictv.ui.ArtistReturn
+import cn.fnnas.fnmusictv.ui.PlayerReturn
 import cn.fnnas.fnmusictv.ui.components.FnIcons
 import cn.fnnas.fnmusictv.ui.components.StretchedText
 import cn.fnnas.fnmusictv.ui.theme.SfProFontFamily
 import cn.fnnas.fnmusictv.ui.theme.Palette
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /**
- * 歌手页（2026-11-25 按用户标注示例图改版）。
+ * 歌手页（2026-12-28 按用户确认的 p1/p2 重新对齐）。
  *
- * 结构（1920×1080，1dp = 1px）：
- * - 满幅 hero 人像高约 880，底部渐隐到页面底色（人像先用圆形头像那张替代）；
- *   播放圆钮 65×65 @ (80,590)；艺人名 76sp；右上收藏/更多圆钮 52×52；
- * - 第一行：左「最新发行」560×265（封面 255 + 半透明浅色面板：日期 / 专辑名 / 「N 首歌曲可供聆听」，
- *   取**发行日期最近**的专辑）；右「歌曲排行」2×2 歌曲卡（580×124，封面 124 + 歌名 / 专辑 · 歌手），
- *   **按收听次数排序**（服务端播放历史计数，无记录保持原序）；
- * - 热门歌曲：全宽横排 3 张 565×124（排行 4~6 名）；
- * - 「代表专辑」：两张 1210×600 大卡（左 605 封面 + 浅色说明面板：名称 / 年份 / 简介），
- *   **取本机收听次数最多的两张专辑**（无播放记录时退回最近发行）；简介目前是占位文案，待接入数据源；
- * - 「专辑」：320 封面横排（名称 / 年份）；
- * - 已按要求移除「音乐视频」。
+ * 结构（1920×1080，1dp = 1px；页面强制 density 160）：
+ * - 满幅歌手写真**固定**铺满整屏作为整页背景，不随 LazyColumn 滚动；上面叠一层
+ *   顶部透明 → 底部渐暗的竖向渐变，歌曲气泡所在区域更暗，同时下部仍可隐约看到写真；
+ * - 标题行：播放 / 收藏 / 更多三圆钮统一 68px，位于同一水平线；收藏与更多间距 22、右边距 80；
+ *   艺人名 76 Bold；默认焦点在播放圆钮（收藏 / 更多是占位：可聚焦，点击无动作）；
+ * - 标题行下方直接是「歌曲排行」：最多 14 首，2 行横向滚动（每列上下两首，上下键在同列切换），
+ *   普通气泡 560×112、聚焦气泡 610×122（只缩放绘制不改布局槽），行列间距 40、左边距 80；
+ *   p1 里「焦点落到代表专辑时，第二行歌曲在最上面」由本页的焦点滚动实现；
+ * - 下面保持「代表专辑」（两张 1210×600 大卡）与「专辑」横排不动。
+ *   - 代表专辑取 Apple Music 编辑手记（`AlbumIntroStore`）；陶喆固定《黑色柳丁》《I'm O.K.》。
+ * - 已按要求移除「最新发行」「热门歌曲」「音乐视频」。
  */
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 fun ArtistScreen(
     artist: Artist?,
     albums: List<Album>,
@@ -93,9 +106,7 @@ fun ArtistScreen(
     // 这里默认从当前 Activity 取与 AppRoot 同一个实例（AppRoot 的调用点无需改动）。
     vm: AppViewModel = viewModel(),
 ) {
-    // 性能：原来整页是一个 verticalScroll + 全量组合（专辑横排把所有专辑卡一次性建出来）。
-    // 周杰伦 15 张、孙燕姿 12 张时滚动要同时测量/绘制几十张卡，真机实测掉帧。
-    // 改成 LazyColumn：hero、各分区按需组合；专辑横排改 LazyRow 惰性加载（2026-11-30）。
+    // 性能：整页是 LazyColumn：hero、各分区按需组合；专辑横排改 LazyRow 惰性加载（2026-11-30）。
     // 2026-12-19 从播放页返回：播放页是单屏切换，本页整体退出组合树；快照属于本页（overlay 匹配）时，
     // 按离开前的 LazyColumn 首项位置直接初始化，避免先画顶部再滚到位的窜动。
     val returnSnap = remember(artist?.guid) { vm.playerReturn?.takeIf { it.overlay == vm.overlay } }
@@ -114,13 +125,13 @@ fun ArtistScreen(
         initialFirstVisibleItemIndex = albumReturnSnap?.index ?: returnSnap?.index ?: 0,
         initialFirstVisibleItemScrollOffset = albumReturnSnap?.offset ?: returnSnap?.offset ?: 0,
     )
-    // 歌曲卡按 track guid 建 requester：歌曲排行是异步算的，返回后排行结果回来会重排，
-    // requester 跟着歌走（而不是跟着第几个槽位），才能把焦点还给同一首歌。
-    val cardFocus = remember(tracks.size) { tracks.associate { it.guid to FocusRequester() } }
+    val rankRowState = rememberLazyListState()
+    // 歌曲卡按 track guid 建 requester：歌曲排行是异步算的 / 冷启动快照后到时，requester 跟着歌走。
+    val songs = remember(tracks) { tracks.take(14) }
+    val cardFocus = remember(songs) { songs.associate { it.guid to FocusRequester() } }
     val playFocus = remember { FocusRequester() }
-    // 专辑卡的 requester：三个区块各一张表（同一张专辑可能同时出现在最新发行 / 代表专辑 / 底部横排，
+    // 专辑卡的 requester：两个区块各一张表（同一张专辑可能同时出现在代表专辑 / 底部横排，
     // 一个 FocusRequester 不能挂在多个节点上）。
-    val latestFocus = remember { FocusRequester() }
     val featuredFocus = remember(topAlbums) { topAlbums.associate { it.guid to FocusRequester() } }
     val albumRowFocus = remember(albums) { albums.associate { it.guid to FocusRequester() } }
     // 点开专辑前记下返回快照：纵向位置 + 两个横排的位置 + 点的是哪张专辑 / 哪个区块。
@@ -148,8 +159,7 @@ fun ArtistScreen(
         )
     }
     // 从播放页返回：把焦点还给点播的那张歌卡 /「播放」圆钮；消费即清。
-    // 排行结果回来前 tracks 可能还是原始顺序（目标卡可能还没出现），所以 effect 以 tracks 为键重试；
-    // 排行重排后再请求一次（幂等），保证焦点仍在同一首歌上。
+    // 排行重排后歌卡 requester 跟着 guid 走（见 cardFocus），这里按当前 songs 找列并恢复横向位置。
     var restoreDone by remember(artist?.guid) { mutableStateOf(false) }
     LaunchedEffect(returnSnap, tracks) {
         val snap = returnSnap ?: return@LaunchedEffect
@@ -159,6 +169,13 @@ fun ArtistScreen(
         val target = if (focusKey == null) playFocus else cardFocus[focusKey]
         // 曲目还在加载时先别清快照，等 tracks 到了 effect 会以新 tracks 重来。
         if (target == null) return@LaunchedEffect
+        if (focusKey != null && !restoreDone) {
+            // 歌曲排行改成横向滚动后，focusKey 可能在当前视口之外：先把那一列滚回来。
+            val trackIndex = songs.indexOfFirst { it.guid == focusKey }
+            if (trackIndex >= 0) {
+                runCatching { rankRowState.scrollToItem(trackIndex / 2) }
+            }
+        }
         if (restoreDone) {
             runCatching { target.requestFocus() }
             return@LaunchedEffect
@@ -166,7 +183,7 @@ fun ArtistScreen(
         if (vm.playerReturn === snap) vm.playerReturn = null
         repeat(15) {
             // 等首帧布局/滚动初值落位后再聚焦；排行结果回来前目标卡可能还没挂上 requester，失败就继续等。
-            kotlinx.coroutines.delay(80)
+            delay(80)
             if (runCatching { target.requestFocus() }.getOrDefault(false)) {
                 restoreDone = true
                 return@LaunchedEffect
@@ -181,17 +198,18 @@ fun ArtistScreen(
         // 只消费自己这一份快照（用户在恢复期间又点开别的专辑时不误删新快照）。
         if (vm.artistReturns[guid] === snap) vm.artistReturns = vm.artistReturns - guid
         val target: FocusRequester = when (snap.entry) {
-            ArtistAlbumEntry.Latest -> latestFocus
             ArtistAlbumEntry.Featured -> featuredFocus[snap.albumGuid] ?: return@LaunchedEffect
             ArtistAlbumEntry.Row -> albumRowFocus[snap.albumGuid] ?: return@LaunchedEffect
+            // 「最新发行」已移除，旧快照的 Latest 入口没有目标：按消费处理即可。
+            ArtistAlbumEntry.Latest -> return@LaunchedEffect
         }
         if (snap.entry == ArtistAlbumEntry.Row) suppressAlbumRowScroll = true
         repeat(15) {
-            kotlinx.coroutines.delay(80)
+            delay(80)
             if (runCatching { target.requestFocus() }.getOrDefault(false)) {
                 // 焦点落位后，焦点系统 / LazyRow 可能已经把行滚动挪过位置；等它稳定下来再把
                 // 三个滚动容器强制回到快照值，保证纵向、两个横排都与离开前逐像素一致。
-                kotlinx.coroutines.delay(120)
+                delay(120)
                 scroll.scrollToItem(snap.index, snap.offset)
                 albumRowState.scrollToItem(snap.albumRowIndex, snap.albumRowOffset)
                 featuredScroll.scrollTo(snap.featuredScroll)
@@ -201,184 +219,264 @@ fun ArtistScreen(
         }
         suppressAlbumRowScroll = false
     }
-    val heroOffset by remember { derivedStateOf { scroll.firstVisibleItemScrollOffset } }
-    val atTop by remember { derivedStateOf { scroll.firstVisibleItemIndex == 0 } }
+    // 打开歌手页（没有返回快照）默认焦点落在播放圆钮。
+    LaunchedEffect(artist?.guid, returnSnap, albumReturnSnap) {
+        if (returnSnap != null || albumReturnSnap != null) return@LaunchedEffect
+        repeat(3) {
+            delay(80)
+            if (runCatching { playFocus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+        }
+    }
+
+    val density = LocalDensity.current
+    // p1 里第二行歌曲槽顶（LazyRow 顶 + 5 内容内边距 + 112 卡高 + 40 行距）滚到视口 y≈15。
+    val rankSecondRowOffsetPx = with(density) {
+        (RANK_CONTENT_PADDING + RANK_CARD_HEIGHT + RANK_CARD_GAP).toPx()
+    }
+    val rankAnchorY = with(density) { 15.dp.toPx() }
+    // 记录歌曲排行 LazyRow 在窗口中的 y（只在它的 onGloballyPositioned 时更新），用来平滑地
+    // 把「第二行歌曲」对准视口顶部。返回自专辑页等极端情况由可见性守卫触发 fallback。
+    var rankRowTopPx by remember { mutableStateOf<Float?>(null) }
+    val scope = rememberCoroutineScope()
+    var verticalScrollJob by remember { mutableStateOf<Job?>(null) }
+
+    fun focusSongCard() {
+        // 从「代表专辑」往上回到歌曲排行时：滚回默认顶部（能看见歌手写真和大标题）。
+        if (scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset == 0) return
+        verticalScrollJob?.cancel()
+        verticalScrollJob = scope.launch {
+            runCatching { scroll.animateScrollToItem(0) }
+        }
+    }
+
+    fun focusFeaturedCard() {
+        // p1（cap_2026_1226_092412）：焦点进入「代表专辑」时，视口顶部露出歌曲排行第二行，
+        // 代表专辑标题和 600 高卡片完整可见。只在本页处理；代表专辑/专辑自身不再改版。
+        verticalScrollJob?.cancel()
+        verticalScrollJob = scope.launch {
+            val rankItemVisible = scroll.layoutInfo.visibleItemsInfo.any { it.index == RANK_ITEM_INDEX }
+            val rowTop = rankRowTopPx
+            if (rankItemVisible && rowTop != null) {
+                val delta = rowTop + rankSecondRowOffsetPx - rankAnchorY
+                if (abs(delta) > 0.5f) runCatching { scroll.animateScrollBy(delta) }
+                return@launch
+            }
+            // 当前歌曲排行不在视口：先回到排行区，等一帧拿到 LazyRow 的真实 y，再把第二行顶到视口顶部。
+            runCatching { scroll.scrollToItem(RANK_ITEM_INDEX) }
+            withFrameNanos { }
+            val top = rankRowTopPx ?: return@launch
+            val delta = top + rankSecondRowOffsetPx - rankAnchorY
+            if (abs(delta) > 0.5f) runCatching { scroll.animateScrollBy(delta) }
+        }
+    }
+
+    val focusScrollSpec = remember(density.density) {
+        ArtistFocusScrollSpec(
+            suppressedSizesPx = setOf(
+                with(density) { HERO_CIRCLE_SIZE.toPx() },      // 播放 / 收藏 / 更多圆钮
+                with(density) { RANK_CARD_HEIGHT.toPx() },      // 歌曲气泡高度（LazyColumn 纵向）
+                with(density) { RANK_CARD_WIDTH.toPx() },       // 歌曲气泡宽度（LazyRow 横向）
+                with(density) { FEATURED_CARD_HEIGHT.toPx() },  // 代表专辑卡（LazyColumn 纵向）
+            ),
+        )
+    }
 
     Box(Modifier.fillMaxSize().background(Palette.Bg)) {
-        // hero 人像：跟随页面滚动一起上移（只在第一个 item 可见时才有位移，之后的平移由 Lazy 自己完成）
+        // 2026-12-28：歌手写真固定铺满整屏，不随内容滚动；渐变压暗歌曲区域，同时保留电影感。
+        Cover(
+            FnHttp.coverUrl(artist?.coverId, 1920),
+            Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+            targetPx = 1920,
+        )
         Box(
             Modifier
-                .fillMaxWidth()
-                .height(880.dp)
-                .offset { androidx.compose.ui.unit.IntOffset(0, if (atTop) -heroOffset else -880) }
-        ) {
-            Cover(FnHttp.coverUrl(artist?.coverId, 1600), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(
-                Modifier.fillMaxSize().background(
+                .fillMaxSize()
+                .background(
                     Brush.verticalGradient(
-                        0f to Color(0x22000000),
-                        0.45f to Color(0x66000000),
-                        0.62f to Color(0xC0151516),
-                        0.74f to Color(0xFF151516),
-                        1f to Color(0xFF151516),
+                        0.00f to Color(0x00000000),
+                        0.22f to Color(0x1A000000),
+                        0.42f to Color(0x4D000000),
+                        0.55f to Color(0x80000000),
+                        0.68f to Color(0xB3000000),
+                        0.76f to Color(0xC0000000),
+                        0.90f to Color(0xCC000000),
+                        1.00f to Color(0xD9000000),
                     )
                 )
-            )
-        }
+        )
 
-        LazyColumn(Modifier.fillMaxSize(), state = scroll) {
-            // ① 标题行（人像区已经在背后，这里只占位让内容落在 590）
-            item(key = "title") {
-                Column {
-                    Spacer(Modifier.height(590.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.width(80.dp))
-                        PlayCircle(size = 65.dp, focusRequester = playFocus) {
-                            recordPlayerReturn(null)
-                            onPlayAll(0)
+        CompositionLocalProvider(LocalBringIntoViewSpec provides focusScrollSpec) {
+            LazyColumn(Modifier.fillMaxSize(), state = scroll) {
+                // ① 标题行（写真背景已经在背后，这里只占位让内容落在约 590）
+                item(key = "title") {
+                    Column {
+                        Spacer(Modifier.height(572.dp))
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 80.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PlayCircle(size = HERO_CIRCLE_SIZE, focusRequester = playFocus) {
+                                recordPlayerReturn(null)
+                                onPlayAll(0)
+                            }
+                            Spacer(Modifier.width(34.dp))
+                            StretchedText(
+                                artist?.name.orEmpty(),
+                                style = TextStyle(fontFamily = SfProFontFamily, fontSize = 76.sp, color = Color.White, fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            // 占位按钮：可聚焦（保留原有焦点导航），点击不做任何事。
+                            HeroCircleButton { color -> FnIcons.Heart(24.dp, color, filled = false) }
+                            Spacer(Modifier.width(22.dp))
+                            HeroCircleButton { color -> FnIcons.More(24.dp, color) }
                         }
-                        Spacer(Modifier.width(34.dp))
-                        StretchedText(
-                            artist?.name.orEmpty(),
-                            style = TextStyle(fontFamily = SfProFontFamily, fontSize = 76.sp, color = Color.White, fontWeight = FontWeight.Bold),
-                        )
-                        Spacer(Modifier.weight(1f))
-                        HeroCircleButton { color -> FnIcons.Heart(24.dp, color, filled = false) }
-                        Spacer(Modifier.width(40.dp))
-                        HeroCircleButton { color -> FnIcons.More(24.dp, color) }
-                        Spacer(Modifier.width(90.dp))
+                        Spacer(Modifier.height(18.dp))
                     }
-                    Spacer(Modifier.height(30.dp))
                 }
-            }
 
-            // ② 最新发行 + 歌曲排行（2×2）
-            item(key = "latest-rank") {
-                Row {
-                    Spacer(Modifier.width(80.dp))
-                    Column(Modifier.width(560.dp)) {
-                        SectionLabel("最新发行")
-                        Spacer(Modifier.height(13.dp))
-                        LatestReleaseCard(
-                            albums.maxByOrNull { releaseDateKey(it) },
-                            onOpen = { album ->
-                                recordAlbumReturn(album, ArtistAlbumEntry.Latest)
-                                onOpenAlbum(album)
-                            },
-                            focusRequester = latestFocus,
-                        )
-                    }
-                    Spacer(Modifier.width(20.dp))
-                    Column(Modifier.width(1180.dp)) {
-                        Box(Modifier.padding(start = 25.dp)) { SectionLabel("歌曲排行") }
-                        Spacer(Modifier.height(13.dp))
+                // ② 歌曲排行：最多 14 首，2 行横向滚动（每列上下两首，上下键在同列切换）
+                item(key = "rank") {
+                    Column(Modifier.fillMaxWidth()) {
+                        Box(Modifier.padding(start = 80.dp)) { SectionLabel("歌曲排行") }
+                        Spacer(Modifier.height(5.dp))
                         RankGrid(
-                            picks = tracks.take(4),
-                            tracks = tracks,
+                            songs = songs,
+                            state = rankRowState,
+                            focusFor = { guid -> cardFocus[guid] },
+                            onFocused = { focusSongCard() },
                             onPlayAll = { index ->
-                                recordPlayerReturn(tracks.getOrNull(index)?.guid)
+                                val track = songs.getOrNull(index)
+                                if (track != null) recordPlayerReturn(track.guid)
                                 onPlayAll(index)
                             },
-                            focusFor = { guid -> cardFocus[guid] },
+                            modifier = Modifier.fillMaxWidth().onGloballyPositioned {
+                                rankRowTopPx = it.positionInRoot().y
+                            },
                         )
                     }
                 }
-                Spacer(Modifier.height(55.dp))
-            }
 
-            // ③ 热门歌曲（排行 5~7）
-            item(key = "hot") {
-                Row(Modifier.padding(start = 80.dp), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
-                    tracks.drop(4).take(3).forEach { track ->
-                        // 按 track guid 加 key：排行异步重排时卡片跟着歌走，焦点不会留在旧槽位/别的歌上。
-                        key(track.guid) {
-                            SongRankCard(
-                                track = track,
-                                modifier = Modifier.width(565.dp),
-                                focusRequester = cardFocus[track.guid],
-                                onClick = {
-                                    val index = tracks.indexOf(track).coerceAtLeast(0)
-                                    recordPlayerReturn(track.guid)
-                                    onPlayAll(index)
-                                },
-                            )
+                // ③ 代表专辑（E05：带 Apple Music 编辑手记的专辑；陶喆固定黑色柳丁 / I'm O.K.）
+                if (topAlbums.isNotEmpty()) {
+                    item(key = "featured-header") {
+                        Spacer(Modifier.height(55.dp))
+                        Box(Modifier.padding(start = 80.dp)) { SectionLabel("代表专辑") }
+                        Spacer(Modifier.height(15.dp))
+                    }
+                    item(key = "featured-row") {
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(featuredScroll).padding(start = 60.dp),
+                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        ) {
+                            topAlbums.forEachIndexed { index, album ->
+                                FeaturedAlbumCard(
+                                    album = album,
+                                    intro = topAlbumIntros.getOrNull(index),
+                                    onOpen = {
+                                        recordAlbumReturn(it, ArtistAlbumEntry.Featured)
+                                        onOpenAlbum(it)
+                                    },
+                                    onFocused = { focusFeaturedCard() },
+                                    focusRequester = featuredFocus[album.guid],
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            // ④ 代表专辑（E05：带 Apple Music 编辑手记的专辑；一张都没有时整块不出现）
-            if (topAlbums.isNotEmpty()) {
-                item(key = "featured-header") {
-                    Spacer(Modifier.height(55.dp))
-                    Box(Modifier.padding(start = 80.dp)) { SectionLabel("代表专辑") }
-                    Spacer(Modifier.height(15.dp))
+                // ④ 专辑：LazyRow 惰性组合（周杰伦 15 张时只建视口内的几张）
+                item(key = "albums-header") {
+                    Spacer(Modifier.height(50.dp))
+                    Box(Modifier.padding(start = 80.dp)) { SectionLabel("专辑") }
+                    Spacer(Modifier.height(20.dp))
                 }
-                item(key = "featured-row") {
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(featuredScroll).padding(start = 60.dp),
-                        horizontalArrangement = Arrangement.spacedBy(20.dp),
-                    ) {
-                        topAlbums.forEachIndexed { index, album ->
-                            FeaturedAlbumCard(
-                                album = album,
-                                intro = topAlbumIntros.getOrNull(index),
-                                onOpen = {
-                                    recordAlbumReturn(it, ArtistAlbumEntry.Featured)
-                                    onOpenAlbum(it)
-                                },
-                                focusRequester = featuredFocus[album.guid],
-                            )
-                        }
-                    }
+                item(key = "albums-row") {
+                    AlbumLazyRow(
+                        albums = albumsByReleaseYear(albums),
+                        state = albumRowState,
+                        onOpen = {
+                            recordAlbumReturn(it, ArtistAlbumEntry.Row)
+                            onOpenAlbum(it)
+                        },
+                        focusFor = { guid -> albumRowFocus[guid] },
+                        suppressAutoScroll = { suppressAlbumRowScroll },
+                    )
+                    Spacer(Modifier.height(100.dp))
                 }
-            }
-
-            // ⑤ 专辑：LazyRow 惰性组合（周杰伦 15 张时只建视口内的几张）
-            item(key = "albums-header") {
-                Spacer(Modifier.height(50.dp))
-                Box(Modifier.padding(start = 80.dp)) { SectionLabel("专辑") }
-                Spacer(Modifier.height(20.dp))
-            }
-            item(key = "albums-row") {
-                AlbumLazyRow(
-                    albums = albumsByReleaseYear(albums),
-                    state = albumRowState,
-                    onOpen = {
-                        recordAlbumReturn(it, ArtistAlbumEntry.Row)
-                        onOpenAlbum(it)
-                    },
-                    focusFor = { guid -> albumRowFocus[guid] },
-                    suppressAutoScroll = { suppressAlbumRowScroll },
-                )
-                Spacer(Modifier.height(100.dp))
             }
         }
     }
 }
 
-/** 歌曲排行 2×2：抽出来避免 LazyColumn 的 item lambda 过大导致重组范围变宽。 */
+/** 歌曲排行 2×N（列优先）：每列上下两首，一屏约 3 列半，横向滚动。 */
 @Composable
 private fun RankGrid(
-    picks: List<Track>,
-    tracks: List<Track>,
+    songs: List<Track>,
+    state: LazyListState,
+    focusFor: (String) -> FocusRequester?,
+    onFocused: () -> Unit,
     onPlayAll: (Int) -> Unit,
-    focusFor: (String) -> FocusRequester? = { null },
+    modifier: Modifier = Modifier,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        picks.chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+    val columns = remember(songs) { songs.chunked(2) }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val edgeMarginPx = with(density) { 80.dp.toPx() }
+    // 横向只做「刚好露出」滚动：聚焦列已经完整在屏内时不移动整行。
+    fun revealColumn(columnIndex: Int) {
+        val layout = state.layoutInfo
+        val item = layout.visibleItemsInfo.firstOrNull { it.index == columnIndex }
+        if (item == null) {
+            scope.launch { state.animateScrollToItem(columnIndex) }
+            return
+        }
+        val screenX = item.offset - layout.viewportStartOffset
+        val screenRight = screenX + item.size
+        val maxRight = layout.viewportSize.width - edgeMarginPx
+        val delta = when {
+            screenX < edgeMarginPx -> screenX - edgeMarginPx
+            screenRight > maxRight -> screenRight - maxRight
+            else -> 0f
+        }
+        if (abs(delta) > 0.5f) scope.launch { state.animateScrollBy(delta) }
+    }
+    LazyRow(
+        modifier = modifier,
+        state = state,
+        contentPadding = PaddingValues(
+            start = 80.dp,
+            end = 80.dp,
+            top = RANK_CONTENT_PADDING,
+            bottom = RANK_CONTENT_PADDING,
+        ),
+        horizontalArrangement = Arrangement.spacedBy(RANK_CARD_GAP),
+    ) {
+        itemsIndexed(columns, key = { _, pair -> pair.joinToString("|") { it.guid } }) { columnIndex, pair ->
+            Column(
+                Modifier.width(RANK_CARD_WIDTH),
+                verticalArrangement = Arrangement.spacedBy(RANK_CARD_GAP),
+            ) {
                 pair.forEach { track ->
-                    // 按 track guid 加 key：排行异步重排时卡片跟着歌走，焦点不留在旧槽位。
+                    // 按 track guid 加 key：重新排序时卡片跟着歌走，焦点不会留在旧槽位/别的歌上。
                     key(track.guid) {
+                        // 用户确认：焦点按上下键应在「同一列」上下两首之间切换。
+                        val top = pair.getOrNull(0)
+                        val bottom = pair.getOrNull(1)
                         SongRankCard(
                             track = track,
-                            modifier = Modifier.width(580.dp),
+                            modifier = Modifier.width(RANK_CARD_WIDTH),
                             focusRequester = focusFor(track.guid),
-                            onClick = {
-                                val index = tracks.indexOf(track).coerceAtLeast(0)
-                                onPlayAll(index)
+                            upFocus = if (track === bottom && top != null) focusFor(top.guid) else null,
+                            downFocus = if (track === top && bottom != null) focusFor(bottom.guid) else null,
+                            onFocused = {
+                                onFocused()
+                                // 聚焦列完整可见时不滚；只在列被裁切 / 不在视口时补足。
+                                revealColumn(columnIndex)
                             },
+                            onClick = { onPlayAll(songs.indexOf(track).coerceAtLeast(0)) },
                         )
                     }
                 }
@@ -400,7 +498,7 @@ private fun AlbumLazyRow(
     focusFor: (String) -> FocusRequester? = { null },
     suppressAutoScroll: () -> Boolean = { false },
 ) {
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
     LazyRow(
         Modifier.fillMaxWidth(),
         state = state,
@@ -434,7 +532,7 @@ private fun AlbumCoverCard(
 ) {
     var focused by remember { mutableStateOf(false) }
     // 聚焦放大 1.06×：只改绘制、不改布局槽；横排 Row 的 padding 已预留左右余量，放大后不会被裁。
-    val scale by androidx.compose.animation.core.animateFloatAsState(
+    val scale by animateFloatAsState(
         targetValue = if (focused) 1.06f else 1f,
         animationSpec = androidx.compose.animation.core.tween(220),
         label = "artistAlbumScale",
@@ -504,84 +602,58 @@ private fun HeroCircleButton(content: @Composable (Color) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Box(
         Modifier
-            .size(52.dp)
+            .size(HERO_CIRCLE_SIZE)
             .clip(CircleShape)
             .background(if (focused) Color(0x66FFFFFF) else Color(0x33FFFFFF))
             .onFocusChanged { focused = it.isFocused }
+            // 占位：与用户确认「点击完没有反应即可」。
             .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {},
         contentAlignment = Alignment.Center,
     ) { content(Color.White) }
 }
 
-/** 最新发行：560×265，左 255 封面 + 半透明浅色面板（日期 / 专辑名 / 「N 首歌曲可供聆听」）。 */
-@Composable
-private fun LatestReleaseCard(
-    album: Album?,
-    onOpen: (Album) -> Unit,
-    focusRequester: FocusRequester? = null,
-) {
-    if (album == null) {
-        Box(Modifier.width(560.dp).height(265.dp))
-        return
-    }
-    var focused by remember { mutableStateOf(false) }
-    Row(
-        Modifier
-            .width(560.dp)
-            .height(265.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (focused) Color(0xC0E8E8E8) else Color(0x8CE8E8E8))
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { onOpen(album) },
-    ) {
-        Box(Modifier.width(255.dp).height(265.dp).background(Color(0xFF2C2C2E))) {
-            Cover(FnHttp.coverUrl(album.coverId, 320), Modifier.fillMaxSize(), targetPx = 320)
-        }
-        Column(Modifier.padding(start = 26.dp, top = 42.dp, end = 20.dp)) {
-            StretchedText(
-                formatReleaseDate(album.releaseDate),
-                style = TextStyle(fontFamily = SfProFontFamily, fontSize = 26.sp, color = Color(0xFFF0F0F0)),
-                maxLines = 1,
-            )
-            Spacer(Modifier.height(12.dp))
-            StretchedText(
-                album.name,
-                style = TextStyle(fontFamily = SfProFontFamily, fontSize = 34.sp, lineHeight = 42.sp, color = Color.White, fontWeight = FontWeight.Medium),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(12.dp))
-            StretchedText(
-                "${album.trackCount} 首歌曲可供聆听",
-                style = TextStyle(fontFamily = SfProFontFamily, fontSize = 26.sp, color = Color(0xFFE0E0E0)),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-/** 歌曲卡（排行 / 热门通用）：高 124，左 124 封面 + 歌名 /「专辑 · 歌手」；聚焦白底深字。 */
+/** 歌曲卡（排行通用）：槽 560×112，聚焦时只缩放绘制到 610×122；聚焦白底深字。 */
 @Composable
 private fun SongRankCard(
     track: Track,
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
+    upFocus: FocusRequester? = null,
+    downFocus: FocusRequester? = null,
+    onFocused: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) RANK_FOCUS_SCALE else 1f,
+        animationSpec = androidx.compose.animation.core.tween(200),
+        label = "artistSongCardScale",
+    )
     Row(
         modifier
-            .height(124.dp)
+            .height(RANK_CARD_HEIGHT)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(12.dp))
             .background(if (focused) Color(0xFFF5F5F5) else Color(0x33FFFFFF))
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
+            .then(
+                if (upFocus != null || downFocus != null) {
+                    Modifier.focusProperties {
+                        if (upFocus != null) up = upFocus
+                        if (downFocus != null) down = downFocus
+                    }
+                } else {
+                    Modifier
+                }
+            )
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
             .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { onClick() },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(124.dp).background(Color(0xFF2C2C2E))) {
+        Box(Modifier.size(RANK_CARD_HEIGHT).background(Color(0xFF2C2C2E))) {
             Cover(FnHttp.coverUrl(track.coverId, 200), Modifier.fillMaxSize(), targetPx = 160)
         }
         Spacer(Modifier.width(24.dp))
@@ -617,20 +689,24 @@ private fun FeaturedAlbumCard(
     album: Album,
     intro: String?,
     onOpen: (Album) -> Unit,
+    onFocused: () -> Unit = {},
     focusRequester: FocusRequester? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
     Row(
         Modifier
             .width(1210.dp)
-            .height(600.dp)
+            .height(FEATURED_CARD_HEIGHT)
             .clip(RoundedCornerShape(8.dp))
             .background(if (focused) Color(0xFFF2F2F2) else Color(0xFFE4E4E6))
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
             .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { onOpen(album) },
     ) {
-        Box(Modifier.width(605.dp).height(600.dp).background(Color(0xFF2C2C2E))) {
+        Box(Modifier.width(605.dp).height(FEATURED_CARD_HEIGHT).background(Color(0xFF2C2C2E))) {
             Cover(FnHttp.coverUrl(album.coverId, 640), Modifier.fillMaxSize(), targetPx = 640)
         }
         Column(Modifier.padding(start = 40.dp, top = 195.dp, end = 40.dp)) {
@@ -679,17 +755,42 @@ private fun albumsByReleaseYear(albums: List<Album>): List<Album> {
     )
 }
 
-/** 2025-04-15 → 2025年4月15日；只有年份时 → 2025 年。 */
-private fun formatReleaseDate(raw: String?): String {
-    if (raw.isNullOrBlank() || raw == "null") return ""
-    val parts = raw.split("-")
-    return when (parts.size) {
-        3 -> {
-            val y = parts[0].toIntOrNull()
-            val m = parts[1].toIntOrNull()
-            val d = parts[2].toIntOrNull()
-            if (y != null && m != null && d != null) "${y}年${m}月${d}日" else raw
-        }
-        else -> if (raw.length >= 4 && raw.take(4).all(Char::isDigit)) "${raw.take(4)} 年" else raw
+// ── 歌手页焦点滚动用常量 ───────────────────────────────────────────────────────
+
+/** p1 里歌曲排行 LazyRow 的实际内容内边距（上下各 5，给 1.089× 聚焦放大的 5px 扩边留出裁切余量）。 */
+private val RANK_CONTENT_PADDING = 5.dp
+
+/** 歌曲气泡普通槽尺寸（聚焦只缩放绘制到 610×122，不改变布局槽）。 */
+private val RANK_CARD_WIDTH = 560.dp
+private val RANK_CARD_HEIGHT = 112.dp
+private val RANK_CARD_GAP = 40.dp
+
+/** 610 / 560（≈ 1.089）。 */
+private const val RANK_FOCUS_SCALE = 610f / 560f
+
+/** 浏览器/预览标题行圆钮统一 68px。 */
+private val HERO_CIRCLE_SIZE = 68.dp
+
+/** 代表专辑大卡高度（不随这次改版变化，仅给焦点滚动 spec 识别用）。 */
+private val FEATURED_CARD_HEIGHT = 600.dp
+
+/** 歌曲排行所在的 LazyColumn item index（0 = 标题行）。 */
+private const val RANK_ITEM_INDEX = 1
+
+/**
+ * 歌手页专用 bringIntoView 策略：
+ * - 歌曲气泡（112 高 / 560 宽）、三个圆钮（68）、代表专辑大卡（600 高）不再让系统自动滚动，
+ *   分别由本页显式控制（歌曲滚回默认顶部 / 聚焦歌曲列 / 代表专辑锚点）；横向 LazyRow 由
+ *   RankGrid 自己按列滚。
+ * - 其它（底部「专辑」横排）沿用系统默认行为，保持原来的焦点滚动。
+ * size 参数是聚焦节点在该滚动轴上的尺寸（dp=px，这里按密度换算），所以按尺寸识别即可。
+ */
+private class ArtistFocusScrollSpec(
+    private val suppressedSizesPx: Set<Float>,
+) : BringIntoViewSpec {
+    private val fallback: BringIntoViewSpec = object : BringIntoViewSpec {}
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        if (suppressedSizesPx.any { abs(it - size) <= 2f }) return 0f
+        return fallback.calculateScrollDistance(offset, size, containerSize)
     }
 }

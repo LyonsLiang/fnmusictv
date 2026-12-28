@@ -129,6 +129,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     /**
+     * 播放计数快照（2026-12-28）：每个进程冷启动时拉一次播放历史（[refreshPlayCounts]），
+     * 按每首歌在最近历史里出现的次数统计；歌手页「歌曲排行」只读这份快照，进入歌手页不再发网络请求。
+     * 空 Map = 没有记录（排行保持原顺序）；退出登录时清空。
+     */
+    var playCounts by mutableStateOf<Map<String, Int>>(emptyMap())
+        private set
+
+    /** 播放计数请求序号：退出登录 / 重新登录会自增，旧请求回来时据此丢弃，避免回写过期计数。 */
+    private var playCountsRequest = 0
+
+    /**
      * 详情页（专辑 / 歌手 / 歌单）的「上一级」栈：返回键一次只退一级，不再直接回首页。
      * 栈里允许 `null`（上一级是首页）；栈底是打开第一个详情页时所在的那一页。
      */
@@ -452,6 +463,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         if (home != null) {
                             loggedIn = true
                             onLoggedInLibrary()
+                            // 2026-12-28：冷启动会话恢复成功后拉一次播放历史，供歌手页「歌曲排行」排序。
+                            viewModelScope.launch { refreshPlayCounts() }
                         }
                     }
 
@@ -746,6 +759,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         playerReturn = null
         artistReturns = emptyMap()
         onLoggedInLibrary()
+        // 2026-12-28：手动登录成功后同样刷新一次播放计数快照（本进程内仅在冷启动 / 登录成功时各拉一次）。
+        viewModelScope.launch { refreshPlayCounts() }
     }
 
     /** 登录失败文案：把服务端错误码翻成用户能懂的话。 */
@@ -787,6 +802,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             detailBackStack.clear()
             playerReturn = null
             artistReturns = emptyMap()
+            // 2026-12-28：退出登录清空播放计数，并让在途的旧请求结果失效（见 [refreshPlayCounts]）。
+            playCountsRequest++
+            playCounts = emptyMap()
             loginError = null
             loginFromSettings = false
         }
@@ -936,13 +954,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             ?: albumDetail?.album?.takeIf { it.guid == guid }
 
-    /** 歌手页「歌曲排行」：按收听次数排序（服务端播放历史里该曲出现的次数）；没有记录的保持原顺序。 */
-    suspend fun artistRankedTracks(tracks: List<cn.fnnas.fnmusictv.data.Track>): List<cn.fnnas.fnmusictv.data.Track> {
+    /**
+     * 拉取最近播放历史并统计每首歌的出现次数，写入 [playCounts]。
+     * 只在进程冷启动会话恢复成功 / 手动登录成功后各触发一次（见 init、finishLogin）；失败静默留空。
+     */
+    private suspend fun refreshPlayCounts() {
+        val request = ++playCountsRequest
+        val history = runCatching { repo.historyAlbums() }.getOrNull()
+        // 请求期间退出登录或重新登录：丢弃旧结果，避免把旧账号 / 过期计数写回。
+        if (request != playCountsRequest) return
+        if (history == null) {
+            playCounts = emptyMap()
+            return
+        }
+        val counts = HashMap<String, Int>(history.size)
+        history.forEach { track -> counts[track.guid] = (counts[track.guid] ?: 0) + 1 }
+        playCounts = counts
+    }
+
+    /**
+     * 歌手页「歌曲排行」：按 [playCounts] 快照中每首歌的出现次数降序排序（稳定排序；
+     * 没有记录 / 快照为空时保持原顺序），最多取 14 首。
+     * 2026-12-28：改为同步读快照——进入歌手页不再发网络请求，冷启动后只拉过一次播放历史。
+     */
+    fun artistRankedTracks(tracks: List<cn.fnnas.fnmusictv.data.Track>): List<cn.fnnas.fnmusictv.data.Track> {
         if (tracks.isEmpty()) return tracks
-        val history = runCatching { repo.historyAlbums() }.getOrDefault(emptyList())
-        val counts = HashMap<String, Int>()
-        history.forEach { counts[it.guid] = (counts[it.guid] ?: 0) + 1 }
-        return tracks.sortedByDescending { counts[it.guid] ?: 0 }
+        val counts = playCounts
+        // sortedByDescending 是稳定排序：次数相同（含都没有记录）时保持曲目原顺序。
+        val ranked = if (counts.isEmpty()) tracks else tracks.sortedByDescending { counts[it.guid] ?: 0 }
+        return ranked.take(14)
     }
 
     /**
@@ -959,6 +999,57 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .sortedBy { stableRank(it.guid) }
             .take(2)
     }
+
+    /**
+     * 歌手页「代表专辑」入口（2026-12-28）：
+     * - 陶喆固定为《黑色柳丁》《I'm O.K.》两张（按专辑名匹配，不要求有 Apple Music 编辑手记；
+     *   只找到其中一张就只返回找到的那张）；
+     * - 其它歌手，以及陶喆两张都没找到时，仍走 [introAlbums]（有 cardWorthy 介绍的哈希取两张）。
+     * 简介仍由调用方用 [introOf] 取，没有介绍时卡片自己显示占位文案。
+     */
+    fun featuredAlbums(
+        artist: cn.fnnas.fnmusictv.data.Artist?,
+        albums: List<cn.fnnas.fnmusictv.data.Album>,
+    ): List<cn.fnnas.fnmusictv.data.Album> {
+        if (isTaoZhe(artist, albums)) {
+            val pinned = TAOZHE_FEATURED_ALBUM_NAMES.mapNotNull { targetName ->
+                val key = featuredAlbumNameKey(targetName)
+                albums.firstOrNull { featuredAlbumNameKey(it.name) == key }
+            }
+            if (pinned.isNotEmpty()) return pinned
+        }
+        return introAlbums(albums)
+    }
+
+    /** 是否陶喆页：优先看艺人名；艺人对象缺失时用专辑艺人兜底（兼容库里偶发的英文名 David Tao）。 */
+    private fun isTaoZhe(
+        artist: cn.fnnas.fnmusictv.data.Artist?,
+        albums: List<cn.fnnas.fnmusictv.data.Album>,
+    ): Boolean {
+        if (artist != null) return isTaoZheName(artist.name)
+        return albums.any { album -> album.artists.any { isTaoZheName(it.name) } }
+    }
+
+    private fun isTaoZheName(raw: String): Boolean {
+        val name = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFKC)
+            .trim()
+            .lowercase()
+            .filterNot { it.isWhitespace() }
+        return name == "陶喆" || name == "davidtao"
+    }
+
+    /**
+     * 专辑名归一化：兼容全角 / 半角、大小写、直 / 弯撇号、全角句点与空白差异。
+     * 当前曲库里两张目标专辑叫「黑色柳丁」「I'm O.K.」，归一化后按名字稳定命中。
+     */
+    private fun featuredAlbumNameKey(raw: String): String =
+        java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFKC)
+            .trim()
+            .lowercase()
+            .replace('’', '\'')
+            .replace('‘', '\'')
+            .replace('。', '.')
+            .filterNot { it.isWhitespace() }
 
     /** 稳定的伪随机序：同一 guid 永远得到同一个整数，不依赖随机种子。 */
     private fun stableRank(guid: String): Long {
@@ -1224,4 +1315,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var lastHomeRefresh = 0L
+
+    private companion object {
+        /**
+         * 陶喆页「代表专辑」固定两张，按此顺序显示：左《黑色柳丁》、右《I'm O.K.》。
+         * 仅按专辑名匹配，不要求有 Apple Music 编辑手记。
+         */
+        val TAOZHE_FEATURED_ALBUM_NAMES = listOf("黑色柳丁", "I'm O.K.")
+    }
 }
