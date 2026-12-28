@@ -165,7 +165,10 @@ fun Cover(
             withFrameNanos { }
         }
     }
-    Box(modifier = modifier.background(placeholderColor)) {
+    // 图片就绪后不要再画一层不透明占位色：整屏背景 / 大封面每帧都会多一遍 overdraw。
+    // 仅当 bitmap 尚未加载时才铺占位色（透明图仍可正常叠在下层内容上）。
+    val backgroundModifier = if (bitmap == null) Modifier.background(placeholderColor) else Modifier
+    Box(modifier = modifier.then(backgroundModifier)) {
         bitmap?.let {
             Image(
                 bitmap = it,

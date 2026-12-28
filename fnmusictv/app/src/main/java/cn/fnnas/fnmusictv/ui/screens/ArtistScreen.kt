@@ -1,5 +1,10 @@
 package cn.fnnas.fnmusictv.ui.screens
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -41,22 +46,28 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.fnnas.fnmusictv.data.Album
@@ -76,6 +87,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * 歌手页（2026-12-28 按用户确认的 p1/p2 重新对齐）。
@@ -230,6 +242,13 @@ fun ArtistScreen(
     }
 
     val density = LocalDensity.current
+    // 遮罩预烘焙成一张很窄的位图（一次生成，整页复用）：真机上直接画带 9 段 alpha 渐变的
+    // Shader 每帧要 19ms GPU（实测），预烘焙位图只需一次采样 + alpha 混合，GPU 回到 11ms 左右。
+    val configuration = LocalConfiguration.current
+    val backdropBitmap = remember(configuration.screenWidthDp, configuration.screenHeightDp, density.density) {
+        val h = with(density) { configuration.screenHeightDp.dp.roundToPx() }
+        buildArtistBackdropBitmap(h)
+    }
     // p1 里第二行歌曲槽顶（LazyRow 顶 + 5 内容内边距 + 112 卡高 + 40 行距）滚到视口 y≈15。
     val rankSecondRowOffsetPx = with(density) {
         (RANK_CONTENT_PADDING + RANK_CARD_HEIGHT + RANK_CARD_GAP).toPx()
@@ -237,7 +256,9 @@ fun ArtistScreen(
     val rankAnchorY = with(density) { 15.dp.toPx() }
     // 记录歌曲排行 LazyRow 在窗口中的 y（只在它的 onGloballyPositioned 时更新），用来平滑地
     // 把「第二行歌曲」对准视口顶部。返回自专辑页等极端情况由可见性守卫触发 fallback。
-    var rankRowTopPx by remember { mutableStateOf<Float?>(null) }
+    // 用普通容器而不是 State：这个值只在焦点回调里按需读取，滚动时每帧写 State 会无谓地
+    // 产生快照事务（真机上表现为滚动掉帧）。
+    val rankRowTopPx = remember { FloatBox() }
     val scope = rememberCoroutineScope()
     var verticalScrollJob by remember { mutableStateOf<Job?>(null) }
 
@@ -256,7 +277,7 @@ fun ArtistScreen(
         verticalScrollJob?.cancel()
         verticalScrollJob = scope.launch {
             val rankItemVisible = scroll.layoutInfo.visibleItemsInfo.any { it.index == RANK_ITEM_INDEX }
-            val rowTop = rankRowTopPx
+            val rowTop = rankRowTopPx.value
             if (rankItemVisible && rowTop != null) {
                 val delta = rowTop + rankSecondRowOffsetPx - rankAnchorY
                 if (abs(delta) > 0.5f) runCatching { scroll.animateScrollBy(delta) }
@@ -265,7 +286,7 @@ fun ArtistScreen(
             // 当前歌曲排行不在视口：先回到排行区，等一帧拿到 LazyRow 的真实 y，再把第二行顶到视口顶部。
             runCatching { scroll.scrollToItem(RANK_ITEM_INDEX) }
             withFrameNanos { }
-            val top = rankRowTopPx ?: return@launch
+            val top = rankRowTopPx.value ?: return@launch
             val delta = top + rankSecondRowOffsetPx - rankAnchorY
             if (abs(delta) > 0.5f) runCatching { scroll.animateScrollBy(delta) }
         }
@@ -278,6 +299,7 @@ fun ArtistScreen(
                 with(density) { RANK_CARD_HEIGHT.toPx() },      // 歌曲气泡高度（LazyColumn 纵向）
                 with(density) { RANK_CARD_WIDTH.toPx() },       // 歌曲气泡宽度（LazyRow 横向）
                 with(density) { FEATURED_CARD_HEIGHT.toPx() },  // 代表专辑卡（LazyColumn 纵向）
+                with(density) { ALBUM_CARD_WIDTH.toPx() },      // 专辑卡宽度（LazyRow 横向，本页显式滚动）
             ),
         )
     }
@@ -301,26 +323,34 @@ fun ArtistScreen(
         return offset
     }
 
-    Box(Modifier.fillMaxSize().background(Palette.Bg)) {
+    Box(Modifier.fillMaxSize()) {
         // 2026-12-28：歌手写真固定铺满整屏，不随内容滚动；渐变压暗歌曲区域，同时保留电影感。
+        // 背景不在这里再铺一层 Palette.Bg：AppRoot 已有底色，Cover 加载期间自己会画占位色，
+        // 多一层全屏不透明填充就是白白多一遍 1920×1080 的 GPU overdraw。
         Cover(
             FnHttp.coverUrl(artist?.coverId, 1920),
             Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
+            placeholderColor = Palette.Bg,
             targetPx = 1920,
         )
+        // 竖向渐变跟随内容位置（写真本身固定不动）。渐变已经预烘焙成位图，滚动时只做一次
+        // 位图平移（GPU 采样 + alpha 混合），避免每帧执行 9 段渐变 Shader。
         Box(
             Modifier
                 .fillMaxSize()
-                .drawBehind {
-                    val offset = contentScrollOffsetPx()
-                    drawRect(
-                        Brush.verticalGradient(
-                            colorStops = ARTIST_BACKDROP_STOPS,
-                            startY = -offset,
-                            endY = size.height - offset,
+                .drawWithCache {
+                    onDrawBehind {
+                        val offset = contentScrollOffsetPx().roundToInt()
+                        drawImage(
+                            image = backdropBitmap,
+                            srcOffset = IntOffset.Zero,
+                            srcSize = IntSize(backdropBitmap.width, backdropBitmap.height),
+                            dstOffset = IntOffset(0, -offset),
+                            dstSize = IntSize(size.width.roundToInt(), backdropBitmap.height),
+                            filterQuality = FilterQuality.Low,
                         )
-                    )
+                    }
                 }
         )
 
@@ -371,7 +401,7 @@ fun ArtistScreen(
                                 onPlayAll(index)
                             },
                             modifier = Modifier.fillMaxWidth().onGloballyPositioned {
-                                rankRowTopPx = it.positionInRoot().y
+                                rankRowTopPx.value = it.positionInRoot().y
                             },
                         )
                     }
@@ -386,7 +416,10 @@ fun ArtistScreen(
                     }
                     item(key = "featured-row") {
                         Row(
-                            Modifier.fillMaxWidth().horizontalScroll(featuredScroll).padding(start = 60.dp),
+                            // padding 必须放在 horizontalScroll 外层：放进可滚动内容里的话，
+                            // 焦点回到最左卡时 bringIntoView 会把这个 60px 左内边距一起滚出视口
+                            // （真机表现为「代表专辑」整排贴到屏幕左边界）。
+                            Modifier.fillMaxWidth().padding(start = 60.dp).horizontalScroll(featuredScroll),
                             horizontalArrangement = Arrangement.spacedBy(20.dp),
                         ) {
                             topAlbums.forEachIndexed { index, album ->
@@ -443,22 +476,25 @@ private fun RankGrid(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val edgeMarginPx = with(density) { 80.dp.toPx() }
+    val pitchPx = with(density) { (RANK_CARD_WIDTH + RANK_CARD_GAP).toPx() }
+    val cardWidthPx = with(density) { RANK_CARD_WIDTH.toPx() }
     // 横向只做「刚好露出」滚动：聚焦列已经完整在屏内时不移动整行。
     fun revealColumn(columnIndex: Int) {
         val layout = state.layoutInfo
-        val item = layout.visibleItemsInfo.firstOrNull { it.index == columnIndex }
-        if (item == null) {
-            scope.launch { state.animateScrollToItem(columnIndex) }
-            return
-        }
-        val screenX = item.offset - layout.viewportStartOffset
-        val screenRight = screenX + item.size
-        val maxRight = layout.viewportSize.width - edgeMarginPx
-        val delta = when {
-            screenX < edgeMarginPx -> screenX - edgeMarginPx
-            screenRight > maxRight -> screenRight - maxRight
-            else -> 0f
-        }
+        val visible = layout.visibleItemsInfo
+        val anchor = visible.firstOrNull() ?: return
+        // 目标列还没组合时，用可见列 + 固定列距推算它当前的位置；
+        // 不能退回 animateScrollToItem(index)：那会把内容圆点对齐到视口 0，吃掉 80px 左边距。
+        val item = visible.firstOrNull { it.index == columnIndex }
+        val itemOffset: Float =
+            item?.offset?.toFloat() ?: (anchor.offset.toFloat() + (columnIndex - anchor.index) * pitchPx)
+        val delta = artistRevealDelta(
+            itemOffsetPx = itemOffset,
+            itemSizePx = item?.size?.toFloat() ?: cardWidthPx,
+            viewportStartOffsetPx = layout.viewportStartOffset,
+            viewportSizePx = layout.viewportSize.width,
+            edgeInsetPx = edgeMarginPx,
+        )
         if (abs(delta) > 0.5f) scope.launch { state.animateScrollBy(delta) }
     }
     LazyRow(
@@ -517,6 +553,29 @@ private fun AlbumLazyRow(
     suppressAutoScroll: () -> Boolean = { false },
 ) {
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val edgeMarginPx = with(density) { 80.dp.toPx() }
+    val pitchPx = with(density) { (ALBUM_CARD_WIDTH + ALBUM_CARD_GAP).toPx() }
+    val cardWidthPx = with(density) { ALBUM_CARD_WIDTH.toPx() }
+    // 与歌曲排行同一套「刚好露出」逻辑：左边距 80、右边距 80 常驻，
+    // 不再用 animateScrollToItem(index) 把卡片硬对齐到视口 0（真机表现为整排贴左边界）。
+    fun revealAlbum(index: Int) {
+        if (suppressAutoScroll()) return
+        val layout = state.layoutInfo
+        val visible = layout.visibleItemsInfo
+        val anchor = visible.firstOrNull() ?: return
+        val item = visible.firstOrNull { it.index == index }
+        val itemOffset: Float =
+            item?.offset?.toFloat() ?: (anchor.offset.toFloat() + (index - anchor.index) * pitchPx)
+        val delta = artistRevealDelta(
+            itemOffsetPx = itemOffset,
+            itemSizePx = item?.size?.toFloat() ?: cardWidthPx,
+            viewportStartOffsetPx = layout.viewportStartOffset,
+            viewportSizePx = layout.viewportSize.width,
+            edgeInsetPx = edgeMarginPx,
+        )
+        if (abs(delta) > 0.5f) scope.launch { state.animateScrollBy(delta) }
+    }
     LazyRow(
         Modifier.fillMaxWidth(),
         state = state,
@@ -531,10 +590,8 @@ private fun AlbumLazyRow(
                 focusRequester = focusFor(album.guid),
                 onFocused = {
                     // LazyRow 不会像 Row+horizontalScroll 那样自动把聚焦卡滚进视野（Lazy 只管组合和回收），
-                    // 这里显式滚过去；挪动一个卡片位置，已可见时几乎不产生位移。
-                    if (!suppressAutoScroll()) {
-                        scope.launch { state.animateScrollToItem(index) }
-                    }
+                    // 这里按「保持左右边距」的规则显式滚过去；已可见时几乎不产生位移。
+                    revealAlbum(index)
                 },
             )
         }
@@ -557,7 +614,7 @@ private fun AlbumCoverCard(
     )
     Column(
         Modifier
-            .width(320.dp)
+            .width(ALBUM_CARD_WIDTH)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged {
                 focused = it.isFocused
@@ -567,7 +624,7 @@ private fun AlbumCoverCard(
     ) {
         Box(
             Modifier
-                .size(320.dp)
+                .size(ALBUM_CARD_WIDTH)
                 .graphicsLayer { scaleX = scale; scaleY = scale }
                 .clip(RoundedCornerShape(8.dp))
                 .background(Color(0xFF2C2C2E))
@@ -792,6 +849,10 @@ private val HERO_CIRCLE_SIZE = 68.dp
 /** 代表专辑大卡高度（不随这次改版变化，仅给焦点滚动 spec 识别用）。 */
 private val FEATURED_CARD_HEIGHT = 600.dp
 
+/** 底部「专辑」横排卡片尺寸 / 间距（与 AlbumLazyRow 的 contentPadding、槽位一致）。 */
+private val ALBUM_CARD_WIDTH = 320.dp
+private val ALBUM_CARD_GAP = 40.dp
+
 /** 歌手页固定写真上的竖向遮罩：跟随内容滚动；顶部透明 → 歌曲气泡区域更暗 → 下部隐约可见写真。 */
 private val ARTIST_BACKDROP_STOPS = arrayOf(
     0.00f to Color(0x00000000),
@@ -804,8 +865,68 @@ private val ARTIST_BACKDROP_STOPS = arrayOf(
     1.00f to Color(0xD9000000),
 )
 
+/**
+ * 预烘焙歌手页遮罩：宽 4px、高 4 屏的位图；顶部一屏是 9 段透明→暗的渐变，其余部分是
+ * 最后一档颜色（滚动后 clamp 住屏幕底部）。横向拉伸到整屏。
+ *
+ * 说明：真正发版时如果页面内容高度超过 4 屏，需同步调大；当前各区块合计约 2.2 屏。
+ */
+private fun buildArtistBackdropBitmap(heightPx: Int): ImageBitmap {
+    val bitmapWidth = 4
+    val bitmapHeight = heightPx.coerceAtLeast(1) * 4
+    val bitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val gradient = Paint().apply {
+        shader = LinearGradient(
+            0f,
+            0f,
+            0f,
+            heightPx.toFloat(),
+            ARTIST_BACKDROP_STOPS.map { it.second.toArgb() }.toIntArray(),
+            ARTIST_BACKDROP_STOPS.map { it.first }.toFloatArray(),
+            Shader.TileMode.CLAMP,
+        )
+    }
+    canvas.drawRect(0f, 0f, bitmapWidth.toFloat(), heightPx.toFloat(), gradient)
+    canvas.drawRect(
+        0f,
+        heightPx.toFloat(),
+        bitmapWidth.toFloat(),
+        bitmapHeight.toFloat(),
+        Paint().apply { color = ARTIST_BACKDROP_STOPS.last().second.toArgb() },
+    )
+    return bitmap.asImageBitmap()
+}
+
 /** 歌曲排行所在的 LazyColumn item index（0 = 标题行）。 */
 private const val RANK_ITEM_INDEX = 1
+
+/** 给鼠标/遥控回调用的可变单值容器（不参与 Compose 快照，避免滚动期间每帧写 State）。 */
+private class FloatBox(var value: Float? = null)
+
+/**
+ * 横向焦点「刚好露出」的滚动距离（0 表示不动）。
+ *
+ * 左/右边距是内容的一部分，但焦点滚动必须把它们当成不可侵占的安全区：
+ * 目标项左边不够 80 就向右滚，右边超过 1920-80 就向左滚。
+ * 不能直接用 LazyRow 的 `animateScrollToItem(index)` / 默认 bringIntoView——它们会把目标项
+ * 对齐到视口 0，把左边距吃掉（真机上整排专辑会贴到屏幕左边界）。
+ */
+internal fun artistRevealDelta(
+    itemOffsetPx: Float,
+    itemSizePx: Float,
+    viewportStartOffsetPx: Int,
+    viewportSizePx: Int,
+    edgeInsetPx: Float,
+): Float {
+    val left = itemOffsetPx - viewportStartOffsetPx
+    val right = left + itemSizePx
+    return when {
+        left < edgeInsetPx -> left - edgeInsetPx
+        right > viewportSizePx - edgeInsetPx -> right - (viewportSizePx - edgeInsetPx)
+        else -> 0f
+    }
+}
 
 /**
  * 歌手页专用 bringIntoView 策略：

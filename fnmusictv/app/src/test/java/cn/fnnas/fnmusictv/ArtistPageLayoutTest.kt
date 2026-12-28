@@ -33,6 +33,7 @@ import cn.fnnas.fnmusictv.data.Prefs
 import cn.fnnas.fnmusictv.data.Track
 import cn.fnnas.fnmusictv.ui.AppViewModel
 import cn.fnnas.fnmusictv.ui.screens.ArtistScreen
+import cn.fnnas.fnmusictv.ui.screens.artistRevealDelta
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -526,5 +527,67 @@ class ArtistPageLayoutTest {
         } finally {
             vm.player.player.release()
         }
+    }
+
+    /**
+     * 2026-12-28 真机缺陷回归：焦点回到最左卡时，旧实现（animateScrollToItem / 默认
+     * bringIntoView）把左内边距一起滚走，代表专辑 / 专辑整排贴到屏幕左边界（x=0）。
+     * 横向露出必须把左右 80px 当安全区：卡片在 x=0 时要滚回 x=80，而不是停在 0。
+     */
+    @Test
+    fun horizontalRevealKeepsAlbumMargins() {
+        // 专辑卡（320 宽）在旧实现下被对齐到视口左边 → 应向右（负滚动）补回 80。
+        assertEquals(
+            "卡片贴左边界时应滚回 80 左边距",
+            -80f,
+            artistRevealDelta(
+                itemOffsetPx = 0f,
+                itemSizePx = 320f,
+                viewportStartOffsetPx = 0,
+                viewportSizePx = 1920,
+                edgeInsetPx = 80f,
+            ),
+            0.01f,
+        )
+        // 卡片已经完整落在 [80, 1840] 内：不动（不能因为「可见」就重新对齐到 0）。
+        assertEquals(
+            "卡片已在安全区内不应滚动",
+            0f,
+            artistRevealDelta(
+                itemOffsetPx = 80f,
+                itemSizePx = 560f,
+                viewportStartOffsetPx = 0,
+                viewportSizePx = 1920,
+                edgeInsetPx = 80f,
+            ),
+            0.01f,
+        )
+        // 右侧溢出：往右滚出 overflow 量，保留 80 右边距。
+        assertEquals(
+            "卡片右侧超过 1840 时应向左滚出 120",
+            120f,
+            artistRevealDelta(
+                itemOffsetPx = 1400f,
+                itemSizePx = 560f,
+                viewportStartOffsetPx = 0,
+                viewportSizePx = 1920,
+                edgeInsetPx = 80f,
+            ),
+            0.01f,
+        )
+        // contentPadding 的 viewportStartOffset 计入后，左边距仍按屏幕坐标 80 判断
+        // （offset=0、viewportStart=-80 等价于卡片正好在屏幕 x=80）。
+        assertEquals(
+            "viewportStartOffset 参与屏幕坐标换算",
+            0f,
+            artistRevealDelta(
+                itemOffsetPx = 0f,
+                itemSizePx = 320f,
+                viewportStartOffsetPx = -80,
+                viewportSizePx = 1920,
+                edgeInsetPx = 80f,
+            ),
+            0.01f,
+        )
     }
 }
