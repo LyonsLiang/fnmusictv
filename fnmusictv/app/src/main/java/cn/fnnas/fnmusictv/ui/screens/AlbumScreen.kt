@@ -57,7 +57,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -68,7 +67,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -116,7 +114,7 @@ import kotlinx.coroutines.withContext
  * 专辑详情页（2026-12-20 按 Xbox 版 Apple Music 1:1 重构；同日按真机反馈 + 用户标注图修正）。
  *
  * 版式（1920×1080，1dp = 1px，PM 实测数字直接换算）：
- * - 背景：封面主色压成低饱和暖褐，铺满整屏（顶部略亮、底部约暗 10%）。
+ * - 背景：封面取色算法先去白/黑/灰、再按色相簇选出主色，保留色相压暗后铺满整屏（顶部略亮、底部约暗 10%）。
  * - 封面卡：735×735 @ (80,80)、圆角 28（2026-12-21 上午调大），叠在列表之上（见下「两段式滚动」）。
  * - 右列对齐线（2026-12-20 叠图修正）：聚焦胶囊左缘 x=862（封面右缘 814 + 48）；播放按钮行左缘 x=897
  *   （与标题文字左缘 900 同一条线，差 3px）；文字左缘 x=900（标题 / 歌手 / 流派·年份 / 简介）。
@@ -204,7 +202,7 @@ fun AlbumScreen(
     val restoreInProgress = remember(album?.guid) { mutableStateOf(returnSnap != null) }
     val playFocus = remember { FocusRequester() }
     val rowFocus = remember(album?.guid, tracks.size) { List(tracks.size) { FocusRequester() } }
-    val coverUrl = remember(album?.coverId) { FnHttp.coverUrl(album?.coverId, 1000) }
+    val coverUrl = remember(album?.coverId) { FnHttp.coverUrl(album?.coverId, AlbumMetrics.COVER_URL_SIZE) }
     // 专辑封面 / 曲目聚焦胶囊的 CSS 阴影都预先烘焙成一张位图，每帧只做一次 blit：
     // 这台电视上直接逐帧重放 32~40 个大面积半透明圆角矩形（多层 box-shadow 近似）会吃满 GPU，
     // 专辑页选曲 50th 帧耗时 ~46ms、整页按钮移动 ~69ms；预烘焙后分别回到 ~18ms / ~17ms。
@@ -454,7 +452,9 @@ internal object AlbumMetrics {
     const val COVER_SIZE = 735
     // 封面卡圆角（2026-12-21 上午按用户叠图调大：参考角实测 R≈27–28，取 28；占位底板与封面共用同一 clip，圆角同步）
     const val COVER_RADIUS = 28
-    const val COVER_TARGET_PX = 740 // 与 background 取色共用 CoverLoader 缓存键，避免重复下载
+    /** 封面 URL 的 size 参数；过渡页取色、详情页封面和背景取色统一用这一档。 */
+    const val COVER_URL_SIZE = 1000
+    const val COVER_TARGET_PX = 740 // 与 background / 过渡页取色共用 CoverLoader 缓存键，避免重复下载
 
     // ---- 专辑详情大封面阴影（2026-12-21 上午用户指定，与曲目胶囊同路数）----
     /**
@@ -748,13 +748,14 @@ private fun albumItemStart(
 // ── 背景 ────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * 专辑页背景：由封面主色提取的**低饱和暖褐色**铺满整屏（复用 [ArtworkTone] 现有取色）。
- * 与旧版 BlurredBackdrop 的横向渐变 + 压黑不同：Xbox 参考是接近纯色的暖褐底，
+ * 专辑页背景：由封面取色算法选出**保留色相的暗色底**铺满整屏（与打开专辑过渡页共用
+ * [ArtworkTone.albumBackdropColor] 和 [ArtworkTone.albumBackdropBrush]）。
+ * 与旧版 BlurredBackdrop 的横向渐变 + 压黑不同：Xbox 参考是接近纯色的底色，
  * 这里只保留一层不透明纵向渐变（顶部原色、底部暗约 10%），不产生半透明整屏叠层。
  */
 @Composable
 internal fun AlbumBackdrop(coverUrl: String?, localBitmap: Bitmap? = null) {
-    val fallback = Color(0xFF574A3E) // 取色失败 / 封面未到时的暖褐兜底
+    val fallback = ArtworkTone.AlbumBackdropFallback // 取色失败 / 封面未到时的中性暗底兜底
     val extracted by produceState(initialValue = fallback, coverUrl, localBitmap) {
         // 与封面卡用同一个 (url, targetPx) 缓存键，避免为取色再下载 / 解码一张大图。
         // 本地资源（例如歌单页的星图封面）可以直接传位图进来，不需要伪造 URL。
@@ -768,33 +769,17 @@ internal fun AlbumBackdrop(coverUrl: String?, localBitmap: Bitmap? = null) {
         }
         value = withContext(Dispatchers.Default) {
             runCatching {
-                // 主色块优先（饱和 × 占比 × 明度）；取不到再退回亮部平均色，再不行用暖褐兜底。
-                (ArtworkTone.themeColor(bitmap) ?: ArtworkTone.panelColor(bitmap))
-                    ?.let(::albumBackdropColor)
-                    ?: fallback
+                // 32×32 去白/黑/灰、按 15° 色相 × 3 个明度档聚类取色；灰阶封面走中性暗底。
+                // 与过渡页共用同一个函数，保证同一张封面两处底色完全一致。
+                ArtworkTone.albumBackdropColor(bitmap) ?: fallback
             }.getOrDefault(fallback)
         }
     }
-    val bottom = remember(extracted) { lerp(extracted, Color.Black, 0.10f) }
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(0f to extracted, 1f to bottom)),
+            .background(ArtworkTone.albumBackdropBrush(extracted)),
     )
-}
-
-/**
- * 把封面主色压成适合整页背景的暗暖褐：
- * - 向暖褐锚点 `#6B5646` 混 55%（保留封面色相倾向，同时保证整体是暖褐色）；
- * - 饱和度压到 0.16..0.30、明度压到 0.28..0.36（白字可读、不发亮）。
- */
-private fun albumBackdropColor(source: Color): Color {
-    val mixed = lerp(source, Color(0xFF6B5646), 0.55f)
-    val hsv = FloatArray(3)
-    android.graphics.Color.colorToHSV(mixed.toArgb(), hsv)
-    hsv[1] = hsv[1].coerceIn(0.16f, 0.30f)
-    hsv[2] = hsv[2].coerceIn(0.28f, 0.36f)
-    return Color(android.graphics.Color.HSVToColor(hsv))
 }
 
 // ── 右列表头 ────────────────────────────────────────────────────────────────────────────────

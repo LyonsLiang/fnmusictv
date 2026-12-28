@@ -26,9 +26,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.fnnas.fnmusictv.ui.AppViewModel
 import cn.fnnas.fnmusictv.ui.Overlay
+import cn.fnnas.fnmusictv.ui.components.ArtworkTone
 import cn.fnnas.fnmusictv.ui.components.StretchedText
 import cn.fnnas.fnmusictv.ui.theme.SfProFontFamily
-import cn.fnnas.fnmusictv.ui.theme.Palette
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -64,7 +64,9 @@ private const val ReadyTimeoutMs = 5_000L
 
 /**
  * 打开专辑时的全屏过渡页（2026-12-20，参考 Xbox 版 Apple Music 专辑打开动效）：
- * 先铺一屏**实心不透明**的主题色（封面主色，来自 [AppViewModel.albumSplash] 的 tint），屏幕正中显示专辑名，
+ * 先铺一屏**实心不透明**的整屏底色（来自 [AppViewModel.albumSplash] 的 tint，与专辑详情页共用
+ * [ArtworkTone.albumBackdropColor] 和 [ArtworkTone.albumBackdropBrush]；同一张封面永远得到同一个保留色相的暗色主题底色，
+ * 白 / 浅色封面也只会得到暗底，不会白底白字或整屏发亮），屏幕正中显示专辑名，
  * 给专辑详情页的加载 / 首次渲染留时间；标题完整展示满 1000ms 且详情就绪后再走淡出时间轴切入详情内容。
  *
  * 生命周期：
@@ -135,13 +137,16 @@ fun AlbumSplash(vm: AppViewModel) {
     }
 
     // 两层：底层是实心不透明背景（单独一层才能只让背景淡出，不把标题的 alpha 乘进去）；
-    // 上层是居中专辑名。tint 没取到（还在取 / 取色失败）时退回页面深底色，绝不做半透明。
+    // 上层是居中专辑名。背景直接用和专辑详情页同一个最终底色 + 同一套顶部原色 / 底部暗 10% 的纵向渐变，
+    // 淡出时不会出现底色跳变；tint 没取到（还在取 / 取色失败）时退回专辑页同款中性暗底兜底，绝不做半透明。
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = bgAlpha.value }
-                .background(splash.tint ?: Palette.Bg),
+                .background(
+                    ArtworkTone.albumBackdropBrush(splash.tint ?: ArtworkTone.AlbumBackdropFallback),
+                ),
         )
         // 取不到标题（摘要列表里没有这张专辑）时只铺底色，不画空文本。
         if (splash.title.isNotBlank()) {

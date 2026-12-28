@@ -23,6 +23,7 @@ import cn.fnnas.fnmusictv.data.playlistsForDisplay
 import cn.fnnas.fnmusictv.data.playlistsForPicker
 import cn.fnnas.fnmusictv.player.PlayerController
 import cn.fnnas.fnmusictv.ui.components.ArtworkTone
+import cn.fnnas.fnmusictv.ui.screens.AlbumMetrics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -88,9 +89,10 @@ data class ArtistReturn(
  * - [guid]：正在打开的专辑；只有从列表点开（[AppViewModel.openAlbum]）才会置位，
  *   返回栈恢复专辑、播放页返回都不会经过这里；
  * - [title]：居中显示的专辑名，先同步从手头的专辑摘要里取（取不到为空串，只铺底色，不阻塞打开）；
- * - [tint]：封面主色，后台取到后回填；null 时过渡页退回 `Palette.Bg`；
+ * - [tint]：与专辑详情页相同的整屏底色（保留色相压暗，1000px/740 封面取色），后台取到后回填；
+ *   null 时过渡页退回 `ArtworkTone.AlbumBackdropFallback`；
  * - [shownAtMs]：置位时刻（`uptimeMillis`，单调时钟，不受系统时间调整影响），
- *   用来保证标题至少显示 600ms、详情 5s 未就绪时兜底消失。
+ *   用来保证标题至少显示 1s、详情 5s 未就绪时兜底消失。
  */
 data class AlbumSplash(
     val guid: String,
@@ -869,23 +871,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             shownAtMs = SystemClock.uptimeMillis(),
         )
         albumSplash = splash
-        // 取色放后台：96px 小图足够代表整张封面的主色，也省流量 / 解码；取不到就保持 null（退回 Palette.Bg）。
-        viewModelScope.launch {
-            val tint = runCatching {
-                val bitmap = CoverLoader.load(FnHttp.coverUrl(summary?.coverId, 96), 96)
-                // 取色要缩放 + 逐像素统计，放 Default 线程，别占主线程（与首页封面卡取色一致）。
-                bitmap?.let { withContext(Dispatchers.Default) { ArtworkTone.themeColor(it) } }
-            }.getOrNull()
-            // 只在仍是同一次打开时回填：期间用户可能已经返回或重新点了别的专辑，
-            // 过期结果不能覆盖新过渡页（同 guid 重新打开时 shownAtMs 不同，同样视为过期）。
-            val current = albumSplash
-            if (tint != null && current != null && current.guid == guid && current.shownAtMs == splash.shownAtMs) {
-                albumSplash = current.copy(tint = tint)
+        // 取色放后台：过渡页必须和专辑详情页用**同一张封面、同一个解码尺寸、同一个取色函数**，
+        // 否则小图 / 大图选中的主色色块不同（《完美世界》就是白边 vs 深色主体），两处底色会不一样。
+        // 这里和 AlbumScreen.AlbumBackdrop 共用 AlbumMetrics 的 COVER_URL_SIZE / COVER_TARGET_PX 与
+        // ArtworkTone.albumBackdropColor，保证同一张封面得到同一个最终底色。
+        var tintSeq = 0
+        fun requestSplashTint(coverId: String?) {
+            if (coverId.isNullOrBlank()) return
+            val seq = ++tintSeq
+            viewModelScope.launch {
+                val tint = runCatching {
+                    val bitmap = CoverLoader.load(
+                        FnHttp.coverUrl(coverId, AlbumMetrics.COVER_URL_SIZE),
+                        AlbumMetrics.COVER_TARGET_PX,
+                    )
+                    // 取色要缩放 + 逐像素统计，放 Default 线程，别占主线程（与首页封面卡取色一致）。
+                    bitmap?.let { withContext(Dispatchers.Default) { ArtworkTone.albumBackdropColor(it) } }
+                }.getOrNull()
+                // 只在仍是同一次打开、且这是最新一次取色请求时回填：期间用户可能已经返回或重新点了
+                // 别的专辑，过期结果不能覆盖新过渡页（同 guid 重新打开时 shownAtMs 不同，同样视为过期）。
+                val current = albumSplash
+                if (seq == tintSeq && tint != null && current != null &&
+                    current.guid == guid && current.shownAtMs == splash.shownAtMs
+                ) {
+                    albumSplash = current.copy(tint = tint)
+                }
             }
         }
+        requestSplashTint(summary?.coverId)
         viewModelScope.launch {
             runCatching { repo.album(guid) }
-                .onSuccess { albumDetail = AlbumDetail(it.first, it.second) }
+                .onSuccess {
+                    val (album, tracks) = it
+                    albumDetail = AlbumDetail(album, tracks)
+                    // 摘要里封面 id 和详情不一致 / 摘要里没有封面时，用详情封面再取一次，最终仍与详情页一致。
+                    if (album?.coverId != summary?.coverId) requestSplashTint(album?.coverId)
+                }
                 .onFailure {
                     toast = it.message
                 }

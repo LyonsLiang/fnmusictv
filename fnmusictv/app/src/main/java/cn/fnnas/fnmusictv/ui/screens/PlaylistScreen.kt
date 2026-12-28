@@ -207,7 +207,7 @@ fun PlaylistScreen(
     }
 
     Box(Modifier.fillMaxSize().background(Color(0xFF1C1C1D))) {
-        // 背景与专辑详情页同款：封面主色压成低饱和暖褐的纯色底（垂直只暗 10%），不再铺整张封面图。
+        // 背景与专辑详情页同款：封面按色相簇取色后保留色相压暗（垂直只暗 10%），不再铺整张封面图。
         // 喜爱歌曲的默认封面是本地星图，直接把那张位图交给同一套取色逻辑。
         AlbumBackdrop(
             coverUrl = if (isFavorites) null else backdropUrl,
