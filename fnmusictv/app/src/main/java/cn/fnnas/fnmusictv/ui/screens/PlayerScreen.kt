@@ -136,7 +136,8 @@ private const val LYRICS_TOGGLE_MS = 460
  *  1. **逐帧连续位置**：`rememberSmoothPosition` 把 250ms 的快照插值成每帧位置，
  *     歌词与进度条共用同一条曲线；
  *  2. **遥控器按键分层**：隐藏时任意键只唤出控制条并消费该键；根节点 OK 切播放/暂停；
- *     ←/→ 快退快进 10 秒；↓ 进入进度条；返回键按「增益胶囊 → 封面流 → 控制条 → 关闭」分层；
+ *     ←/→ 快退快进 10 秒；↓ 进入进度条；返回键按「增益胶囊 → 封面流 → 控制条 → 关闭」分层
+ *     （暂停时控制条常显，返回键直接关闭）；
  *  3. **封面流**：队列以横向封面流呈现，当前曲封面从原位平移到屏幕中央，OK 直接跳播。
  */
 @Composable
@@ -253,14 +254,6 @@ private fun PlayerScreenContent(
         interactionEpoch++
     }
 
-    fun dismissPlayerChrome() {
-        if (gainExpanded) callbacks.onGainPreview(gainOpenLevel)
-        gainExpanded = false
-        coverFlowVisible = false
-        controlsVisible = false
-        runCatching { playerFocus.requestFocus() }
-    }
-
     fun enterCoverFlow() {
         if (state.queue.isEmpty()) return
         // 指针 / Air mouse 等非 D-pad 路径可能在展开时直接点开队列：按「未确认即取消」回退。
@@ -314,8 +307,13 @@ private fun PlayerScreenContent(
             }
             coverFlowVisible -> exitCoverFlow()
             controlsVisible -> {
-                controlsVisible = false
-                runCatching { playerFocus.requestFocus() }
+                // 暂停时底部控制条常驻：不再收起控制条，返回键直接退出播放页。
+                if (state.isPlaying) {
+                    controlsVisible = false
+                    runCatching { playerFocus.requestFocus() }
+                } else {
+                    callbacks.onClose()
+                }
             }
             else -> callbacks.onClose()
         }
@@ -418,14 +416,23 @@ private fun PlayerScreenContent(
     // 5 秒无操作自动收起控制条；任何按键 / 焦点移动都会重置计时。
     // 增益胶囊展开时 3s 到点（普通控制条仍是 5s）：先把实时档位回退到展开前（取消本次调整），
     // 再连同控制条一起收起；自动收回不 commit，只有 OK / 返回才落盘。
-    LaunchedEffect(interactionEpoch, controlsVisible, coverFlowVisible, gainExpanded) {
+    // 暂停时控制条常驻不收起：到点仍自动收回增益胶囊，但不隐藏底部控制条。
+    LaunchedEffect(interactionEpoch, controlsVisible, coverFlowVisible, gainExpanded, state.isPlaying) {
         if (controlsVisible && !coverFlowVisible) {
             val timeoutMs =
                 if (gainExpanded) PlayerMetrics.GAIN_IDLE_TIMEOUT_MS else PlayerMetrics.CHROME_IDLE_TIMEOUT_MS
             delay(timeoutMs)
             if (gainExpanded) callbacks.onGainPreview(gainOpenLevel)
             gainExpanded = false
-            controlsVisible = false
+            if (state.isPlaying) controlsVisible = false
+        }
+    }
+    // 暂停（包括进入播放页时尚未播放）时底部控制条常显；播放中恢复 5 秒自动收起。
+    // 一旦进入暂停就立即展开控制条；外部（如播放结束、媒体键）暂停也走这条路径。
+    LaunchedEffect(state.isPlaying) {
+        if (!state.isPlaying) {
+            controlsVisible = true
+            interactionEpoch++
         }
     }
     LaunchedEffect(state.queue.size, coverFlowVisible) {
@@ -449,8 +456,12 @@ private fun PlayerScreenContent(
             }
             coverFlowVisible -> exitCoverFlow()
             controlsVisible -> {
-                controlsVisible = false
-                runCatching { playerFocus.requestFocus() }
+                if (state.isPlaying) {
+                    controlsVisible = false
+                    runCatching { playerFocus.requestFocus() }
+                } else {
+                    callbacks.onClose()
+                }
             }
             else -> callbacks.onClose()
         }
