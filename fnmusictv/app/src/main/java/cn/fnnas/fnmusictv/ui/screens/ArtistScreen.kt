@@ -5,8 +5,10 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import android.util.LruCache
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -36,13 +38,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,7 +63,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +75,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.fnnas.fnmusictv.data.Album
 import cn.fnnas.fnmusictv.data.Artist
 import cn.fnnas.fnmusictv.data.Cover
+import cn.fnnas.fnmusictv.data.CoverLoader
 import cn.fnnas.fnmusictv.data.FnHttp
 import cn.fnnas.fnmusictv.data.Track
 import cn.fnnas.fnmusictv.ui.AppViewModel
@@ -83,9 +86,11 @@ import cn.fnnas.fnmusictv.ui.components.FnIcons
 import cn.fnnas.fnmusictv.ui.components.StretchedText
 import cn.fnnas.fnmusictv.ui.theme.SfProFontFamily
 import cn.fnnas.fnmusictv.ui.theme.Palette
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -93,8 +98,9 @@ import kotlin.math.roundToInt
  * 歌手页（2026-12-28 按用户确认的 p1/p2 重新对齐）。
  *
  * 结构（1920×1080，1dp = 1px；页面强制 density 160）：
- * - 满幅歌手写真**固定**铺满整屏作为整页背景，不随 LazyColumn 滚动；上面叠一层
- *   顶部透明 → 底部渐暗的竖向渐变，歌曲气泡所在区域更暗，同时下部仍可隐约看到写真；
+ * - 满幅歌手写真**固定**铺满整屏作为整页背景，不随 LazyColumn 滚动；
+ *   默认页（顶部）是清晰写真 + 静态竖向渐变压暗；焦点进入「代表专辑」及以下时，
+ *   背景切换为预模糊 + 整体压暗的版本（同一模式，不再全局模糊）；
  * - 标题行：播放 / 收藏 / 更多三圆钮统一 68px，位于同一水平线；收藏与更多间距 22、右边距 80；
  *   艺人名 76 Bold；默认焦点在播放圆钮（收藏 / 更多是占位：可聚焦，点击无动作）；
  * - 标题行下方直接是「歌曲排行」：最多 14 首，2 行横向滚动（每列上下两首，上下键在同列切换），
@@ -242,13 +248,6 @@ fun ArtistScreen(
     }
 
     val density = LocalDensity.current
-    // 遮罩预烘焙成一张很窄的位图（一次生成，整页复用）：真机上直接画带 9 段 alpha 渐变的
-    // Shader 每帧要 19ms GPU（实测），预烘焙位图只需一次采样 + alpha 混合，GPU 回到 11ms 左右。
-    val configuration = LocalConfiguration.current
-    val backdropBitmap = remember(configuration.screenWidthDp, configuration.screenHeightDp, density.density) {
-        val h = with(density) { configuration.screenHeightDp.dp.roundToPx() }
-        buildArtistBackdropBitmap(h)
-    }
     // p1 里第二行歌曲槽顶（LazyRow 顶 + 5 内容内边距 + 112 卡高 + 40 行距）滚到视口 y≈15。
     val rankSecondRowOffsetPx = with(density) {
         (RANK_CONTENT_PADDING + RANK_CARD_HEIGHT + RANK_CARD_GAP).toPx()
@@ -283,12 +282,11 @@ fun ArtistScreen(
                 if (abs(delta) > 0.5f) runCatching { scroll.animateScrollBy(delta) }
                 return@launch
             }
-            // 当前歌曲排行不在视口：先回到排行区，等一帧拿到 LazyRow 的真实 y，再把第二行顶到视口顶部。
-            runCatching { scroll.scrollToItem(RANK_ITEM_INDEX) }
-            withFrameNanos { }
-            val top = rankRowTopPx.value ?: return@launch
-            val delta = top + rankSecondRowOffsetPx - rankAnchorY
-            if (abs(delta) > 0.5f) runCatching { scroll.animateScrollBy(delta) }
+            // 当前歌曲排行不在视口：直接动画到「排行 item 顶 = -第二行偏移」的最终锚点。
+            // 旧实现先 scrollToItem 跳到排行顶部（露出第一行和标签），再 animateScrollBy 142px
+            // 把第二行顶到 15px——用户看到的就是「先弹上去再弹回来」。
+            val anchorOffset = (rankSecondRowOffsetPx - rankAnchorY).roundToInt()
+            runCatching { scroll.animateScrollToItem(RANK_ITEM_INDEX, scrollOffset = anchorOffset) }
         }
     }
 
@@ -303,55 +301,12 @@ fun ArtistScreen(
             ),
         )
     }
-    // 竖向渐变跟随内容位置（写真本身固定不动）：默认视口顶部透明、底部暗；滚动到代表专辑时，
-    // 原本在下面的暗部随歌曲排行一起上移，保证「歌曲气泡所在区域更暗」，始终能清楚看到气泡。
-    val sectionHeightsPx = remember(topAlbums.isEmpty(), density.density) {
-        buildList {
-            add(with(density) { 702.dp.toPx() })   // 标题行
-            add(with(density) { 327.dp.toPx() })   // 歌曲排行（标签 + 两行气泡）
-            if (topAlbums.isNotEmpty()) {
-                add(with(density) { 118.dp.toPx() }) // 代表专辑标题
-                add(with(density) { 600.dp.toPx() }) // 代表专辑卡片
-            }
-            add(with(density) { 118.dp.toPx() })   // 专辑标题
-        }
-    }
-    fun contentScrollOffsetPx(): Float {
-        var offset = scroll.firstVisibleItemScrollOffset.toFloat()
-        val before = minOf(scroll.firstVisibleItemIndex, sectionHeightsPx.size)
-        for (i in 0 until before) offset += sectionHeightsPx[i]
-        return offset
-    }
-
     Box(Modifier.fillMaxSize()) {
-        // 2026-12-28：歌手写真固定铺满整屏，不随内容滚动；渐变压暗歌曲区域，同时保留电影感。
-        // 背景不在这里再铺一层 Palette.Bg：AppRoot 已有底色，Cover 加载期间自己会画占位色，
-        // 多一层全屏不透明填充就是白白多一遍 1920×1080 的 GPU overdraw。
-        Cover(
-            FnHttp.coverUrl(artist?.coverId, 1920),
-            Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-            placeholderColor = Palette.Bg,
-            targetPx = 1920,
-        )
-        // 竖向渐变跟随内容位置（写真本身固定不动）。渐变已经预烘焙成位图，滚动时只做一次
-        // 位图平移（GPU 采样 + alpha 混合），避免每帧执行 9 段渐变 Shader。
-        Box(
-            Modifier
-                .fillMaxSize()
-                .drawWithCache {
-                    onDrawBehind {
-                        val offset = contentScrollOffsetPx().roundToInt()
-                        drawImage(
-                            image = backdropBitmap,
-                            srcOffset = IntOffset.Zero,
-                            srcSize = IntSize(backdropBitmap.width, backdropBitmap.height),
-                            dstOffset = IntOffset(0, -offset),
-                            dstSize = IntSize(size.width.roundToInt(), backdropBitmap.height),
-                            filterQuality = FilterQuality.Low,
-                        )
-                    }
-                }
+        // 默认页（顶部）保持清晰写真；焦点进入「代表专辑」/「专辑」后切换成固定预模糊 + 压暗底图。
+        ArtistBackdrop(
+            coverId = artist?.coverId,
+            scroll = scroll,
+            modifier = Modifier.fillMaxSize(),
         )
 
         CompositionLocalProvider(LocalBringIntoViewSpec provides focusScrollSpec) {
@@ -853,8 +808,18 @@ private val FEATURED_CARD_HEIGHT = 600.dp
 private val ALBUM_CARD_WIDTH = 320.dp
 private val ALBUM_CARD_GAP = 40.dp
 
-/** 歌手页固定写真上的竖向遮罩：跟随内容滚动；顶部透明 → 歌曲气泡区域更暗 → 下部隐约可见写真。 */
-private val ARTIST_BACKDROP_STOPS = arrayOf(
+/** 歌手页背景：整屏写真的预模糊目标尺寸 / 模糊半径 / 压暗系数。 */
+private const val ARTIST_BACKDROP_TARGET_PX = 320
+private const val ARTIST_BACKDROP_BLUR_RADIUS = 8
+
+/** 0.30 = 亮度压到 30%（比之前顶部透明的渐变整体更暗），模糊后不会显得发灰。 */
+private const val ARTIST_BACKDROP_DIM = 0.30f
+
+/** 清晰 → 模糊 / 模糊 → 清晰的过渡时长。 */
+private const val ARTIST_BACKDROP_FADE_MS = 220
+
+/** 默认页清晰写真上的静态竖向遮罩（顶部透明 → 底部压暗）；只在顶部状态显示。 */
+private val ARTIST_SHARP_GRADIENT_STOPS = arrayOf(
     0.00f to Color(0x00000000),
     0.22f to Color(0x1A000000),
     0.42f to Color(0x4D000000),
@@ -865,37 +830,202 @@ private val ARTIST_BACKDROP_STOPS = arrayOf(
     1.00f to Color(0xD9000000),
 )
 
+/** 预模糊底图内存缓存（按封面 URL）：返回歌手页时直接命中，不再重新模糊、也不会先闪一下黑底。 */
+private object ArtistBackdropCache {
+    private val cache = LruCache<String, ImageBitmap>(8)
+    fun get(url: String?): ImageBitmap? = url?.let(cache::get)
+    fun put(url: String?, image: ImageBitmap) {
+        if (!url.isNullOrBlank()) cache.put(url, image)
+    }
+}
+
+/** 清晰写真上的渐变遮罩缓存（按高度）：普通页返回 / 上下切换时不再重建。 */
+private object ArtistSharpGradientCache {
+    private val cache = LruCache<Int, ImageBitmap>(4)
+    fun get(heightPx: Int): ImageBitmap =
+        cache.get(heightPx) ?: buildArtistSharpGradient(heightPx).also { cache.put(heightPx, it) }
+}
+
 /**
- * 预烘焙歌手页遮罩：宽 4px、高 4 屏的位图；顶部一屏是 9 段透明→暗的渐变，其余部分是
- * 最后一档颜色（滚动后 clamp 住屏幕底部）。横向拉伸到整屏。
+ * 歌手页固定背景：
+ * - 默认页（标题行 / 歌曲排行在顶部）：清晰写真 + 静态竖向压暗渐变；
+ * - 焦点进入「代表专辑」或更下面的「专辑」后（页面已滚下去）：交叉淡入到预模糊 + 整体压暗底图。
  *
- * 说明：真正发版时如果页面内容高度超过 4 屏，需同步调大；当前各区块合计约 2.2 屏。
+ * 不用 RenderEffect / graphicsLayer 的实时模糊：这台电视关闭了 HWUI 局部重绘，实时模糊
+ * 会每帧生成离屏图层（项目里专辑页背景曾因此每帧多 34ms）。这里在后台线程一次性算好
+ * 一张低分辨率位图，之后每帧只画一张不透明位图，滚动时不动、不重算。
  */
-private fun buildArtistBackdropBitmap(heightPx: Int): ImageBitmap {
-    val bitmapWidth = 4
-    val bitmapHeight = heightPx.coerceAtLeast(1) * 4
-    val bitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
+@Composable
+private fun ArtistBackdrop(
+    coverId: String?,
+    scroll: LazyListState,
+    modifier: Modifier = Modifier,
+) {
+    val sharpUrl = FnHttp.coverUrl(coverId, 1920)
+    val blurUrl = FnHttp.coverUrl(coverId, ARTIST_BACKDROP_TARGET_PX)
+    // 只读 Boolean：滚动偏移每帧变化时不会让整页重组；只在「滚离顶部」那一帧翻转。
+    val blurActive by remember(scroll) {
+        derivedStateOf {
+            scroll.firstVisibleItemIndex > 0 || scroll.firstVisibleItemScrollOffset > 0
+        }
+    }
+    val blurred by produceState<ImageBitmap?>(initialValue = ArtistBackdropCache.get(blurUrl), blurUrl) {
+        if (value != null) return@produceState
+        val source = runCatching { CoverLoader.load(blurUrl, ARTIST_BACKDROP_TARGET_PX) }.getOrNull()
+            ?: return@produceState
+        val result = withContext(Dispatchers.Default) {
+            runCatching { buildArtistBackdrop(source) }.getOrNull()
+        } ?: return@produceState
+        ArtistBackdropCache.put(blurUrl, result)
+        value = result
+    }
+    // 预模糊图还没到时继续显示清晰写真，不出现一帧黑底。
+    val showBlur = blurActive && blurred != null
+    val blurProgress by animateFloatAsState(
+        targetValue = if (showBlur) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(ARTIST_BACKDROP_FADE_MS),
+        label = "artistBackdropBlur",
+    )
+    Box(modifier.background(Palette.Bg)) {
+        if (blurProgress < 1f) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - blurProgress }) {
+                Cover(
+                    sharpUrl,
+                    Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    placeholderColor = Palette.Bg,
+                    targetPx = 1920,
+                )
+                ArtistSharpGradient(Modifier.fillMaxSize())
+            }
+        }
+        if (blurProgress > 0f) {
+            blurred?.let { image ->
+                Image(
+                    bitmap = image,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = blurProgress },
+                )
+            }
+        }
+    }
+}
+
+/** 静态竖向压暗遮罩（默认清晰页用）；渐变只画一次到位图。 */
+@Composable
+private fun ArtistSharpGradient(modifier: Modifier = Modifier) {
+    Box(
+        modifier.drawWithCache {
+            val heightPx = size.height.roundToInt().coerceAtLeast(1)
+            val gradient = ArtistSharpGradientCache.get(heightPx)
+            onDrawBehind {
+                drawImage(
+                    image = gradient,
+                    srcOffset = IntOffset.Zero,
+                    srcSize = IntSize(gradient.width, gradient.height),
+                    dstOffset = IntOffset.Zero,
+                    dstSize = IntSize(size.width.roundToInt(), heightPx),
+                    filterQuality = FilterQuality.Low,
+                )
+            }
+        }
+    )
+}
+
+/** 生成清晰页的竖向压暗位图（宽 4px 足够，横向拉伸）。 */
+private fun buildArtistSharpGradient(heightPx: Int): ImageBitmap {
+    val width = 4
+    val height = heightPx.coerceAtLeast(1)
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    val gradient = Paint().apply {
+    val paint = Paint().apply {
         shader = LinearGradient(
             0f,
             0f,
             0f,
-            heightPx.toFloat(),
-            ARTIST_BACKDROP_STOPS.map { it.second.toArgb() }.toIntArray(),
-            ARTIST_BACKDROP_STOPS.map { it.first }.toFloatArray(),
+            height.toFloat(),
+            ARTIST_SHARP_GRADIENT_STOPS.map { it.second.toArgb() }.toIntArray(),
+            ARTIST_SHARP_GRADIENT_STOPS.map { it.first }.toFloatArray(),
             Shader.TileMode.CLAMP,
         )
     }
-    canvas.drawRect(0f, 0f, bitmapWidth.toFloat(), heightPx.toFloat(), gradient)
-    canvas.drawRect(
-        0f,
-        heightPx.toFloat(),
-        bitmapWidth.toFloat(),
-        bitmapHeight.toFloat(),
-        Paint().apply { color = ARTIST_BACKDROP_STOPS.last().second.toArgb() },
-    )
+    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
     return bitmap.asImageBitmap()
+}
+
+/**
+ * 把封面缩到长边 320、做两遍可分离盒式模糊（近似高斯），最后把 RGB 整体乘以 [ARTIST_BACKDROP_DIM]。
+ * 全程纯 CPU、不创建离屏 GPU 层；写入 0xFF alpha 后按不透明位图绘制。
+ */
+private fun buildArtistBackdrop(source: Bitmap): ImageBitmap {
+    val scale = (ARTIST_BACKDROP_TARGET_PX.toFloat() / maxOf(source.width, source.height))
+        .coerceAtMost(1f)
+    val w = (source.width * scale).roundToInt().coerceAtLeast(1)
+    val h = (source.height * scale).roundToInt().coerceAtLeast(1)
+    val small = if (w == source.width && h == source.height) source
+    else Bitmap.createScaledBitmap(source, w, h, true)
+    val count = w * h
+    val pixels = IntArray(count)
+    small.getPixels(pixels, 0, w, 0, 0, w, h)
+    val r = IntArray(count)
+    val g = IntArray(count)
+    val b = IntArray(count)
+    for (i in 0 until count) {
+        val c = pixels[i]
+        r[i] = (c ushr 16) and 0xFF
+        g[i] = (c ushr 8) and 0xFF
+        b[i] = c and 0xFF
+    }
+    val temp = IntArray(count)
+    repeat(2) {
+        boxBlurHorizontal(r, temp, w, h)
+        boxBlurVertical(temp, r, w, h)
+        boxBlurHorizontal(g, temp, w, h)
+        boxBlurVertical(temp, g, w, h)
+        boxBlurHorizontal(b, temp, w, h)
+        boxBlurVertical(temp, b, w, h)
+    }
+    for (i in 0 until count) {
+        val rr = (r[i] * ARTIST_BACKDROP_DIM).roundToInt().coerceIn(0, 255)
+        val gg = (g[i] * ARTIST_BACKDROP_DIM).roundToInt().coerceIn(0, 255)
+        val bb = (b[i] * ARTIST_BACKDROP_DIM).roundToInt().coerceIn(0, 255)
+        pixels[i] = (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
+    }
+    return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
+/** 横向盒式模糊（running sum，边缘 clamp 复制）。 */
+private fun boxBlurHorizontal(channel: IntArray, out: IntArray, w: Int, h: Int) {
+    val radius = ARTIST_BACKDROP_BLUR_RADIUS
+    val window = radius * 2 + 1
+    for (y in 0 until h) {
+        val row = y * w
+        var sum = 0
+        for (i in -radius..radius) sum += channel[row + i.coerceIn(0, w - 1)]
+        for (x in 0 until w) {
+            out[row + x] = sum / window
+            val outX = (x - radius).coerceIn(0, w - 1)
+            val inX = (x + radius + 1).coerceIn(0, w - 1)
+            sum += channel[row + inX] - channel[row + outX]
+        }
+    }
+}
+
+/** 纵向盒式模糊（running sum，边缘 clamp 复制）。 */
+private fun boxBlurVertical(channel: IntArray, out: IntArray, w: Int, h: Int) {
+    val radius = ARTIST_BACKDROP_BLUR_RADIUS
+    val window = radius * 2 + 1
+    for (x in 0 until w) {
+        var sum = 0
+        for (i in -radius..radius) sum += channel[i.coerceIn(0, h - 1) * w + x]
+        for (y in 0 until h) {
+            out[y * w + x] = sum / window
+            val outY = (y - radius).coerceIn(0, h - 1)
+            val inY = (y + radius + 1).coerceIn(0, h - 1)
+            sum += channel[inY * w + x] - channel[outY * w + x]
+        }
+    }
 }
 
 /** 歌曲排行所在的 LazyColumn item index（0 = 标题行）。 */
