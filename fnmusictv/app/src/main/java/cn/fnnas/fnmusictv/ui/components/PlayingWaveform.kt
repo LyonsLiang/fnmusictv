@@ -13,7 +13,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
+import cn.fnnas.fnmusictv.ui.awaitNextFrame
 import kotlin.random.Random
 
 /**
@@ -25,9 +25,9 @@ import kotlin.random.Random
  *  - 暂停 / 不播放时 160ms 收回 [minHeight] 并停住（即截图里的一排小方块）。
  *  - 不做任何拾音，只用随机数 + `SystemClock`。
  *  - 性能：状态只在 Canvas 的绘制阶段读取，不进入组合阶段（不触发重组）；不建离屏层。
- *  - **计时用 `delay(16)` 而不是 `withFrameNanos` / `Animatable`**：Robolectric 的帧回调是
- *    零延迟任务，逐帧循环会把单测主循环灌满、截图测试直接卡死（与 `SmoothPosition` 同一教训）；
- *    16ms 在真机上同样跟得上帧节奏。
+ *  - **时间推进用 [awaitNextFrame]**：release 包跟 vsync（Choreographer 帧时钟）逐帧推进；
+ *    debug / Robolectric 仍走 16ms 定时器，避免零延迟帧回调把单测主循环灌满
+ *    （与 `SmoothPosition` 同一套机制）。
  *
  * @param playing 播放中为 true；false 时收回到 minHeight 静止。
  * @param color 竖条颜色（播放页用标题白；专辑当前播放行用 #9A9A9C）。
@@ -65,7 +65,7 @@ fun PlayingWaveform(
                         bars[i].floatValue = from[i] * (1f - eased)
                     }
                     if (t >= 1f) break
-                    delay(16)
+                    awaitNextFrame()
                 }
             }
             for (i in 0 until barCount) bars[i].floatValue = 0f
@@ -91,7 +91,7 @@ fun PlayingWaveform(
                     duration[i] = randomDuration()
                 }
             }
-            delay(16)
+            awaitNextFrame()
         }
     }
     Canvas(

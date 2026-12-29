@@ -8,15 +8,12 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import android.os.SystemClock
-import kotlinx.coroutines.delay
+import cn.fnnas.fnmusictv.ui.awaitNextFrame
 import kotlinx.coroutines.isActive
 import kotlin.math.abs
 
 /** 位置快照与真实播放位置相差超过这个值，就认为发生了 seek / 卡顿，重建锚点。 */
 private const val REANCHOR_THRESHOLD_MS = 700L
-
-/** 逐帧插值的刷新间隔（约 60Hz）。 */
-private const val FRAME_INTERVAL_MS = 16L
 
 /**
  * 把「每秒几次的播放位置快照」变成**逐帧连续**的位置取值函数。
@@ -30,6 +27,9 @@ private const val FRAME_INTERVAL_MS = 16L
  *
  * 外推规则见 [PlayerMath.interpolatePosition]：以最新快照为锚点按真实经过时间线性前进；
  * 快照与预期差超过 [REANCHOR_THRESHOLD_MS] 时重置锚点（seek、缓冲、切曲）。
+ *
+ * 播放中用 [awaitNextFrame] 跟 vsync（release 每帧一次）；暂停时不跑帧循环，恢复播放时
+ * 重新起锚。它只决定位置更新的节拍，不改变歌词的绘制方式 / 观感。
  */
 @Composable
 fun rememberSmoothPosition(
@@ -42,30 +42,22 @@ fun rememberSmoothPosition(
     val latestPosition: State<() -> Long> = rememberUpdatedState(position)
     val playing: State<Boolean> = rememberUpdatedState(isPlaying)
 
-    LaunchedEffect(identity, durationMs) {
+    LaunchedEffect(identity, durationMs, isPlaying) {
         var anchorPosition = latestPosition.value()
         var anchorAt = SystemClock.uptimeMillis()
         interpolated.longValue = anchorPosition
+        if (!isPlaying) return@LaunchedEffect
         while (isActive) {
-            if (playing.value) {
-                val now = SystemClock.uptimeMillis()
-                val observed = latestPosition.value()
-                val expected = anchorPosition + (now - anchorAt)
-                if (abs(observed - expected) > REANCHOR_THRESHOLD_MS) {
-                    anchorPosition = observed
-                    anchorAt = now
-                }
-                interpolated.longValue =
-                    PlayerMath.interpolatePosition(anchorPosition, anchorAt, now, durationMs, playing = true)
-                // 用 16ms 定时而不是 withFrameNanos：Robolectric 的帧回调是零延迟任务，
-                // 逐帧循环会把单元测试的主循环灌满（渲染截图测试会直接卡死）；
-                // 16ms 在真机上同样是每帧一次更新，绘制仍走正常的帧节奏。
-                delay(FRAME_INTERVAL_MS)
-            } else {
-                // 暂停时以快照为准（拖动后立刻对齐），低频轮询即可。
-                interpolated.longValue = latestPosition.value()
-                delay(200)
+            awaitNextFrame()
+            val now = SystemClock.uptimeMillis()
+            val observed = latestPosition.value()
+            val expected = anchorPosition + (now - anchorAt)
+            if (abs(observed - expected) > REANCHOR_THRESHOLD_MS) {
+                anchorPosition = observed
+                anchorAt = now
             }
+            interpolated.longValue =
+                PlayerMath.interpolatePosition(anchorPosition, anchorAt, now, durationMs, playing = true)
         }
     }
 
