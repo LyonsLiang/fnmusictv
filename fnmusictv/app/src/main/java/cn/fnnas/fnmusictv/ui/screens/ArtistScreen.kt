@@ -314,6 +314,11 @@ fun ArtistScreen(
     val nextSectionFocus = featuredFirstFocus ?: albumFirstFocus
     // 代表专辑按 ↑：参考 6→7 落歌曲排行第二行第一首（没有第二行时退回第一首）。
     val featuredUpFocus = if (featuredRowVisible) songSecondFocus ?: songFirstFocus else null
+    // 2026-12-29（返回路径修复）：参考 1→9 只定义了 7→8（第二行第一首 ↑ → 代表专辑左卡），
+    // 没有定义左卡 ↑。若左卡 ↑ 也落第二行第一首，会形成 7↔8 循环：从底部按 ↑ 是
+    // 9→8→7→8→…，永远回不到顶部（真机实测）。这里让左卡 ↑ 直接回第一行第一首
+    // （1→9 的 6→7 / 7→8 / 8→9 都保持不变）；底部 ↑ 的路径变为 9→8→第一行第一首→播放。
+    val featuredLeftUpFocus = if (featuredRowVisible) songFirstFocus ?: songSecondFocus else null
     // 专辑横排 item 在 LazyColumn 里的下标（有代表专辑时：标题0/排行1/代表头2/代表行3/专辑头4/专辑行5）。
     val albumRowItemIndex = if (topAlbums.isNotEmpty()) 5 else 3
 
@@ -540,7 +545,7 @@ fun ArtistScreen(
                                             revealFeaturedCard(index)
                                         },
                                         focusRequester = featuredFocus[album.guid],
-                                        upFocus = featuredUpFocus,
+                                        upFocus = if (index == 0) featuredLeftUpFocus else featuredUpFocus,
                                         downFocus = albumFirstFocus,
                                         leftFocus = topAlbums.getOrNull(index - 1)?.let { featuredFocus[it.guid] },
                                         rightFocus = topAlbums.getOrNull(index + 1)?.let { featuredFocus[it.guid] },
