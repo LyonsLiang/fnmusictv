@@ -38,7 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -145,6 +145,13 @@ fun ArtistScreen(
         initialFirstVisibleItemScrollOffset = albumReturnSnap?.offset ?: returnSnap?.offset ?: 0,
     )
     val rankRowState = rememberLazyListState()
+    // 背景模糊区间由「焦点在哪一段」决定，而不是滚动是否离开顶部：
+    // 从代表专辑按上回歌曲排行时，焦点一离开代表专辑就开始淡出，和回顶动画同时进行，
+    // 不再等滚到 0 才从模糊突然变清晰（2026-12-29 真机反馈）。
+    // 初始值按快照的滚动位置取，避免从专辑页返回时先闪一帧清晰背景。
+    val backdropBlur = remember(scroll) {
+        mutableStateOf(scroll.firstVisibleItemIndex > 0 || scroll.firstVisibleItemScrollOffset > 0)
+    }
     // 歌曲卡按 track guid 建 requester：歌曲排行是异步算的 / 冷启动快照后到时，requester 跟着歌走。
     val songs = remember(tracks) { tracks.take(14) }
     val cardFocus = remember(songs) { songs.associate { it.guid to FocusRequester() } }
@@ -263,6 +270,7 @@ fun ArtistScreen(
 
     fun focusSongCard() {
         // 从「代表专辑」往上回到歌曲排行时：滚回默认顶部（能看见歌手写真和大标题）。
+        backdropBlur.value = false
         if (scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset == 0) return
         verticalScrollJob?.cancel()
         verticalScrollJob = scope.launch {
@@ -273,6 +281,7 @@ fun ArtistScreen(
     fun focusFeaturedCard() {
         // p1（cap_2026_1226_092412）：焦点进入「代表专辑」时，视口顶部露出歌曲排行第二行，
         // 代表专辑标题和 600 高卡片完整可见。只在本页处理；代表专辑/专辑自身不再改版。
+        backdropBlur.value = true
         verticalScrollJob?.cancel()
         verticalScrollJob = scope.launch {
             val rankItemVisible = scroll.layoutInfo.visibleItemsInfo.any { it.index == RANK_ITEM_INDEX }
@@ -305,7 +314,7 @@ fun ArtistScreen(
         // 默认页（顶部）保持清晰写真；焦点进入「代表专辑」/「专辑」后切换成固定预模糊 + 压暗底图。
         ArtistBackdrop(
             coverId = artist?.coverId,
-            scroll = scroll,
+            blurZone = backdropBlur,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -319,7 +328,11 @@ fun ArtistScreen(
                             Modifier.fillMaxWidth().padding(horizontal = 80.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            PlayCircle(size = HERO_CIRCLE_SIZE, focusRequester = playFocus) {
+                            PlayCircle(
+                                size = HERO_CIRCLE_SIZE,
+                                focusRequester = playFocus,
+                                onFocused = { backdropBlur.value = false },
+                            ) {
                                 recordPlayerReturn(null)
                                 onPlayAll(0)
                             }
@@ -332,9 +345,13 @@ fun ArtistScreen(
                             )
                             Spacer(Modifier.weight(1f))
                             // 占位按钮：可聚焦（保留原有焦点导航），点击不做任何事。
-                            HeroCircleButton { color -> FnIcons.Heart(24.dp, color, filled = false) }
+                            HeroCircleButton(onFocused = { backdropBlur.value = false }) { color ->
+                                FnIcons.Heart(24.dp, color, filled = false)
+                            }
                             Spacer(Modifier.width(22.dp))
-                            HeroCircleButton { color -> FnIcons.More(24.dp, color) }
+                            HeroCircleButton(onFocused = { backdropBlur.value = false }) { color ->
+                                FnIcons.More(24.dp, color)
+                            }
                         }
                         Spacer(Modifier.height(18.dp))
                     }
@@ -409,6 +426,7 @@ fun ArtistScreen(
                         },
                         focusFor = { guid -> albumRowFocus[guid] },
                         suppressAutoScroll = { suppressAlbumRowScroll },
+                        onFocused = { backdropBlur.value = true },
                     )
                     Spacer(Modifier.height(100.dp))
                 }
@@ -506,6 +524,7 @@ private fun AlbumLazyRow(
     onOpen: (Album) -> Unit,
     focusFor: (String) -> FocusRequester? = { null },
     suppressAutoScroll: () -> Boolean = { false },
+    onFocused: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -544,6 +563,7 @@ private fun AlbumLazyRow(
                 onOpen = onOpen,
                 focusRequester = focusFor(album.guid),
                 onFocused = {
+                    onFocused()
                     // LazyRow 不会像 Row+horizontalScroll 那样自动把聚焦卡滚进视野（Lazy 只管组合和回收），
                     // 这里按「保持左右边距」的规则显式滚过去；已可见时几乎不产生位移。
                     revealAlbum(index)
@@ -610,6 +630,7 @@ private fun SectionLabel(text: String) {
 private fun PlayCircle(
     size: androidx.compose.ui.unit.Dp,
     focusRequester: FocusRequester? = null,
+    onFocused: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -619,7 +640,10 @@ private fun PlayCircle(
             .clip(CircleShape)
             .background(if (focused) Color(0x66FFFFFF) else Color(0x40FFFFFF))
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
             .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { onClick() },
         contentAlignment = Alignment.Center,
     ) {
@@ -628,14 +652,17 @@ private fun PlayCircle(
 }
 
 @Composable
-private fun HeroCircleButton(content: @Composable (Color) -> Unit) {
+private fun HeroCircleButton(onFocused: () -> Unit = {}, content: @Composable (Color) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Box(
         Modifier
             .size(HERO_CIRCLE_SIZE)
             .clip(CircleShape)
             .background(if (focused) Color(0x66FFFFFF) else Color(0x33FFFFFF))
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
             // 占位：与用户确认「点击完没有反应即可」。
             .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {},
         contentAlignment = Alignment.Center,
@@ -815,8 +842,13 @@ private const val ARTIST_BACKDROP_BLUR_RADIUS = 8
 /** 0.30 = 亮度压到 30%（比之前顶部透明的渐变整体更暗），模糊后不会显得发灰。 */
 private const val ARTIST_BACKDROP_DIM = 0.30f
 
-/** 清晰 → 模糊 / 模糊 → 清晰的过渡时长。 */
-private const val ARTIST_BACKDROP_FADE_MS = 220
+/**
+ * 清晰 → 模糊 / 模糊 → 清晰的过渡时长。
+ *
+ * 按本机系统动画缩放 0.5 实际约 300ms：原来 220ms 缩放后只有约 110ms，整屏从暗模糊
+ * 突然亮成清晰写真会显得突兀；这层是全屏背景，需要比普通焦点缩放更长一点。
+ */
+private const val ARTIST_BACKDROP_FADE_MS = 600
 
 /** 默认页清晰写真上的静态竖向遮罩（顶部透明 → 底部压暗）；只在顶部状态显示。 */
 private val ARTIST_SHARP_GRADIENT_STOPS = arrayOf(
@@ -849,7 +881,8 @@ private object ArtistSharpGradientCache {
 /**
  * 歌手页固定背景：
  * - 默认页（标题行 / 歌曲排行在顶部）：清晰写真 + 静态竖向压暗渐变；
- * - 焦点进入「代表专辑」或更下面的「专辑」后（页面已滚下去）：交叉淡入到预模糊 + 整体压暗底图。
+ * - 焦点进入「代表专辑」或更下面的「专辑」后：交叉淡入到预模糊 + 整体压暗底图；
+ *   回到歌曲排行 / 顶部圆钮时立即开始淡回清晰，不等回顶滚动结束。
  *
  * 不用 RenderEffect / graphicsLayer 的实时模糊：这台电视关闭了 HWUI 局部重绘，实时模糊
  * 会每帧生成离屏图层（项目里专辑页背景曾因此每帧多 34ms）。这里在后台线程一次性算好
@@ -858,17 +891,13 @@ private object ArtistSharpGradientCache {
 @Composable
 private fun ArtistBackdrop(
     coverId: String?,
-    scroll: LazyListState,
+    blurZone: State<Boolean>,
     modifier: Modifier = Modifier,
 ) {
     val sharpUrl = FnHttp.coverUrl(coverId, 1920)
     val blurUrl = FnHttp.coverUrl(coverId, ARTIST_BACKDROP_TARGET_PX)
-    // 只读 Boolean：滚动偏移每帧变化时不会让整页重组；只在「滚离顶部」那一帧翻转。
-    val blurActive by remember(scroll) {
-        derivedStateOf {
-            scroll.firstVisibleItemIndex > 0 || scroll.firstVisibleItemScrollOffset > 0
-        }
-    }
+    // 焦点区间只读 Boolean：滚动每帧变化时不会让整页重组；只在进入 / 离开代表专辑时翻转。
+    val blurActive by blurZone
     val blurred by produceState<ImageBitmap?>(initialValue = ArtistBackdropCache.get(blurUrl), blurUrl) {
         if (value != null) return@produceState
         val source = runCatching { CoverLoader.load(blurUrl, ARTIST_BACKDROP_TARGET_PX) }.getOrNull()
