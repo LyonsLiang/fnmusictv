@@ -90,6 +90,8 @@ object OnlineLyrics {
      * 服务端 / 在线歌词混合优先级（2026-12-21 晚，方案 C）：
      * 1) 服务端候选本身带逐字时间轴（YRC/KRC）→ 用服务端；
      * 2) 服务端只有行级 LRC、在线源拿到逐字（网易云 YRC / 酷狗 KRC）→ 用在线；
+     *    但服务端原文是韩文 / 日文、在线歌词却完全没有对应文字（韩文 / 假名）时，通常是
+     *    对齐到了中文「空耳 / 音译」版本，此时仍保留服务端歌词，避免把空耳盖在正确歌词上；
      * 3) 两边都只有行级 LRC → 服务端优先；服务端没有歌词才用在线 LRC。
      *
      * 这样 MusicTag 写入的逐字标签仍能生效，同时不会因为「服务端只有普通 LRC」
@@ -100,10 +102,57 @@ object OnlineLyrics {
         onlineLines: List<LyricLine>?,
     ): List<LyricLine> {
         if (serverLines.isNotEmpty() && hasWordTiming(serverLines)) return serverLines
-        if (!onlineLines.isNullOrEmpty() && hasWordTiming(onlineLines)) return onlineLines
+        if (!onlineLines.isNullOrEmpty() &&
+            hasWordTiming(onlineLines) &&
+            !isScriptMismatched(serverLines, onlineLines)
+        ) {
+            return onlineLines
+        }
         if (serverLines.isNotEmpty()) return serverLines
         return onlineLines.orEmpty()
     }
+
+    /**
+     * 服务端原文有韩文 / 日文假名、在线歌词却完全没有对应文字时，视为空耳/音译版本误匹配。
+     *
+     * 日文不能只检查汉字：汉字与中文重叠，中文空耳歌词也会包含汉字；假名（平假名 /
+     * 片假名 / 半角片假名）才是可靠的日文标记。
+     */
+    private fun isScriptMismatched(
+        serverLines: List<LyricLine>,
+        onlineLines: List<LyricLine>,
+    ): Boolean {
+        if (serverLines.isEmpty() || onlineLines.isEmpty()) return false
+        if (hasHangul(serverLines) && !hasHangul(onlineLines)) return true
+        if (hasKana(serverLines) && !hasKana(onlineLines)) return true
+        return false
+    }
+
+    private fun hasHangul(lines: List<LyricLine>): Boolean =
+        lines.any { line ->
+            val text = buildString {
+                append(line.text)
+                for (word in line.words) append(word.text)
+            }
+            text.any { ch ->
+                ch in '\uAC00'..'\uD7A3' ||
+                    ch in '\u1100'..'\u11FF' ||
+                    ch in '\u3130'..'\u318F'
+            }
+        }
+
+    private fun hasKana(lines: List<LyricLine>): Boolean =
+        lines.any { line ->
+            val text = buildString {
+                append(line.text)
+                for (word in line.words) append(word.text)
+            }
+            text.any { ch ->
+                ch in '\u3040'..'\u30FF' ||
+                    ch in '\u31F0'..'\u31FF' ||
+                    ch in '\uFF66'..'\uFF9D'
+            }
+        }
 
     private fun fetchInner(track: Track): List<LyricLine>? {
         val artistQuery = track.artists.joinToString(" ") { it.name }
@@ -413,12 +462,41 @@ object OnlineLyrics {
         val fileHash: String?,
     )
 
-    private data class KugouLyricCandidate(
+    internal data class KugouLyricCandidate(
         val id: String,
         val accessKey: String,
         val durationMs: Long,
         val score: Long,
     )
+
+    /**
+     * 酷狗歌词候选选择。
+     *
+     * 先前按「时长差最小」优先，候选里 score=10 的空耳版只差 9ms，
+     * 而 score=60 的韩文原词差 42ms，结果总是选到空耳。
+     * 这里先筛掉时长明显不对的版本，再按 score 优先、时长差其次。
+     */
+    internal fun chooseKugouLyricCandidate(
+        candidates: List<KugouLyricCandidate>,
+        durationMs: Long,
+    ): KugouLyricCandidate? {
+        if (candidates.isEmpty()) return null
+        val nearby = candidates.filter { candidate ->
+            durationMs <= 0 || candidate.durationMs <= 0 ||
+                kotlin.math.abs(candidate.durationMs - durationMs) <= 5_000L
+        }
+        val pool = if (nearby.isNotEmpty()) nearby else candidates
+        return pool.sortedWith(
+            compareByDescending<KugouLyricCandidate> { it.score }
+                .thenBy { candidate ->
+                    if (durationMs > 0 && candidate.durationMs > 0) {
+                        kotlin.math.abs(candidate.durationMs - durationMs)
+                    } else {
+                        Long.MAX_VALUE / 2
+                    }
+                }
+        ).firstOrNull()
+    }
 
     /**
      * 网易云对新专辑（如 Taylor Swift 的 TTPD / Showgirl）只返回 lrc + tlyric、没有 yrc。
@@ -509,15 +587,7 @@ object OnlineLyrics {
                     )
                 )
             }
-            return out.minWithOrNull(
-                compareBy<KugouLyricCandidate> { candidate ->
-                    if (duration > 0 && candidate.durationMs > 0) {
-                        kotlin.math.abs(candidate.durationMs - duration)
-                    } else {
-                        Long.MAX_VALUE / 2
-                    }
-                }.thenByDescending { it.score }
-            )
+            return chooseKugouLyricCandidate(out, duration)
         }
     }
 

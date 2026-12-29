@@ -66,6 +66,100 @@ class LyricsSourcePriorityTest {
     }
 
     @Test
+    fun serverKoreanLyricsStayOverOnlinePhoneticLyrics() {
+        val serverKorean = listOf(
+            LyricLine(
+                timeMs = 1_000,
+                text = "왜이래 나도 바빠 바빠 바빠",
+                translation = "真是的 我也很忙",
+            )
+        )
+        val onlinePhonetic = listOf(
+            LyricLine(
+                timeMs = 1_000,
+                text = "为一嘞 那都 吧boy 吧boy 吧boy",
+                words = listOf(
+                    LyricWord(1_000, 1_200, "为一嘞"),
+                    LyricWord(1_200, 1_400, "那都"),
+                ),
+            )
+        )
+        assertEquals(serverKorean, OnlineLyrics.chooseLyrics(serverKorean, onlinePhonetic))
+    }
+
+    /** 日文服务端行级歌词遇到中文「空耳」在线逐字歌词时，保留服务端。 */
+    @Test
+    fun serverJapaneseLyricsStayOverOnlinePhoneticLyrics() {
+        // Vaundy《踊り子》第 1 句（服务端 LRC 里是日文原文 + 中文译文）
+        val serverJapanese = listOf(
+            LyricLine(
+                timeMs = 11_600,
+                text = "ねぇ、どっかに置いてきたような",
+                translation = "喂 像是早就遗落某处",
+            )
+        )
+        val onlinePhonetic = listOf(
+            LyricLine(
+                timeMs = 11_600,
+                text = "内伊 兜卡尼 哦伊忒基塔哟那",
+                words = listOf(
+                    LyricWord(11_600, 12_000, "内伊"),
+                    LyricWord(12_000, 12_500, "兜卡尼"),
+                    LyricWord(12_500, 13_000, "哦伊忒基塔哟那"),
+                ),
+            )
+        )
+        assertEquals(serverJapanese, OnlineLyrics.chooseLyrics(serverJapanese, onlinePhonetic))
+    }
+
+    /** 日文服务端只有行级、在线拿到正确的日文逐字歌词时，仍应升级。 */
+    @Test
+    fun japaneseKanaOnlineStillUpgradesLineLevelServer() {
+        val serverJapanese = listOf(
+            LyricLine(
+                timeMs = 11_600,
+                text = "ねぇ、どっかに置いてきたような",
+                translation = "喂 像是早就遗落某处",
+            )
+        )
+        val onlineJapaneseWorded = listOf(
+            LyricLine(
+                timeMs = 11_600,
+                text = "ねぇ、どっかに置いてきたような",
+                words = listOf(
+                    LyricWord(11_600, 11_900, "ねぇ、"),
+                    LyricWord(11_900, 12_600, "どっかに"),
+                    LyricWord(12_600, 13_400, "置いてきたような"),
+                ),
+            )
+        )
+        assertEquals(
+            onlineJapaneseWorded,
+            OnlineLyrics.chooseLyrics(serverJapanese, onlineJapaneseWorded),
+        )
+    }
+
+    @Test
+    fun kugouCandidatePrefersHigherScoreOverCloserDuration() {
+        val candidates = listOf(
+            OnlineLyrics.KugouLyricCandidate(
+                id = "phonetic",
+                accessKey = "a",
+                durationMs = 211_513,
+                score = 10,
+            ),
+            OnlineLyrics.KugouLyricCandidate(
+                id = "korean",
+                accessKey = "b",
+                durationMs = 211_462,
+                score = 60,
+            ),
+        )
+        val picked = OnlineLyrics.chooseKugouLyricCandidate(candidates, 211_504)
+        assertEquals("korean", picked?.id)
+    }
+
+    @Test
     fun onlineUsedWhenServerHasNoLyrics() {
         assertEquals(onlineWorded, OnlineLyrics.chooseLyrics(emptyList(), onlineWorded))
         assertEquals(onlineLrc, OnlineLyrics.chooseLyrics(emptyList(), onlineLrc))
