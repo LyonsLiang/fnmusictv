@@ -1,8 +1,8 @@
 # 上机调试准备：迁移到内网 + 电视真机
 
 > 目标：把 `fnmusictv` 从「Windows + MuMu 模拟器（1920×1080）」切到「内网 + 小米电视 S Mini LED 85" 2024 真机」调试。
-> 本文只讲**怎么把环境和流程准备好**；逐页面的用例清单在 `docs/qa-device.md`（阶段一～四十三 + 44.1～44.55，当前到 44.55），设计取值在 `docs/design-spec.md`（v26）。
-> 最后更新：2026-12-29。正式包仍为 **0.1.2 / ui80**（`e3bd0ba8…f41926`，未发新版）；2026-12-28 本地提交专辑取色色相簇（`a3f87f3`，色相簇保留色相，取代旧 `backdropColor` 实现）、播放页暂停控制条常显（`b0fb185`/`b6bbbe5`）、歌手页重做与修复（`68a7d4f`..`cdf2854`）；**vsync / ui81 队列几何 / ui82 歌词脚本校验仍为未提交、未发版**。最新测试包 `_work/apk/fnmusictv-0.1.2-artist-blur-2026-12-28.apk`（`2ebe976f…159a4`，含全部已提交与未提交改动）；2026-12-29 真机复测通过（队列 / 歌词 / vsync，见 qa-device 44.55）；全量单测 **190 例 = 188 通过 + 2 跳过**；当前设计规范 v26、QA 范围到 44.55。仍要注意「电视性能陷阱：快应用悬浮窗」——`com.miui.hybrid.tv` 残留透明悬浮窗使播放页约 52fps、HWC 从 `DEVICE` 掉 `CLIENT`，`am force-stop` 后恢复 60fps（2026-12-26 结论；12-29 复测无残留时 vsync 预热后 60.1fps / janky 0）。历史里程碑（当时口径）：2026-12-26 ui82 歌词脚本校验 + ui81 队列固定槽 + vsync + 过渡页压暗 / 同色测试包（当时单测 174 / 177 例）；2026-12-24 ui64 / 0.1.0；2026-12-22 ui50 / 单测 104；2026-12-21 标签歌词 / 服务端优先 + 在线逐字补齐（混合 C）、LRC 回落非当前行空心回归修复、恢复在线逐字歌词与辉光、专辑详情页 CSS 阴影预烘焙修复滚动 / 选曲卡顿、专辑当前播放行动态波形高度 -30%、专辑封面 / 胶囊阴影与圆角、顶栏字重、顶栏气泡字重跟随（ui47）、顶栏气泡颜色 / 图标跟随（ui48）、短专辑「更多」区块不被固定封面遮挡（ui49）、歌手页从专辑返回还原（ui50）、播放三角素材、资料库滚动缓动；已加 E02～E26；性能探索暂停；Windows 命令为历史备用，现行构建 / 部署 / 环境以 [`../README.md`](../README.md) §5 与 [`../.dsh-handoff/README.md`](../.dsh-handoff/README.md) 的「环境速查」为准。
+> 本文只讲**怎么把环境和流程准备好**；逐页面的用例清单在 `docs/qa-device.md`（阶段一～四十三 + 44.1～44.57，当前到 44.57），设计取值在 `docs/design-spec.md`（v28）。
+> 最后更新：2026-12-29。正式包仍为 **0.1.2 / ui80**（`e3bd0ba8…f41926`，未发新版）；2026-12-28 本地提交专辑取色色相簇（`a3f87f3`）、播放页暂停控制条常显（`b0fb185`/`b6bbbe5`）、歌手页重做与修复（`68a7d4f`..`cdf2854`）及背景过渡（`2e9821d`）；2026-12-29 本地提交 vsync / ui81 / ui82（`9586709` / `bd5963e` / `9588a70`）、歌手页 1→9 收口（`de5169b`）与显示名映射（`bb4ded2`）；均未发版。最新测试包 `_work/apk/fnmusictv-0.1.2-artist-gaps-2026-12-29.apk`（`7779b922…4ef71e`，含全部已提交改动）；2026-12-29 真机复测通过（队列 / 歌词 / vsync 44.55、歌手页 1→9 44.57）；全量单测 **190 例 = 188 通过 + 2 跳过**；当前设计规范 v28、QA 范围到 44.57。仍要注意「电视性能陷阱：快应用悬浮窗」——`com.miui.hybrid.tv` 残留透明悬浮窗使播放页约 52fps、HWC 从 `DEVICE` 掉 `CLIENT`，`am force-stop` 后恢复 60fps（2026-12-26 结论；12-29 复测无残留时 vsync 预热后 60.1fps / janky 0）。历史里程碑（当时口径）：2026-12-26 ui82 歌词脚本校验 + ui81 队列固定槽 + vsync + 过渡页压暗 / 同色测试包（当时单测 174 / 177 例）；2026-12-24 ui64 / 0.1.0；2026-12-22 ui50 / 单测 104；2026-12-21 标签歌词 / 服务端优先 + 在线逐字补齐（混合 C）、LRC 回落非当前行空心回归修复、恢复在线逐字歌词与辉光、专辑详情页 CSS 阴影预烘焙修复滚动 / 选曲卡顿、专辑当前播放行动态波形高度 -30%、专辑封面 / 胶囊阴影与圆角、顶栏字重、顶栏气泡字重跟随（ui47）、顶栏气泡颜色 / 图标跟随（ui48）、短专辑「更多」区块不被固定封面遮挡（ui49）、歌手页从专辑返回还原（ui50）、播放三角素材、资料库滚动缓动；已加 E02～E26；性能探索暂停；Windows 命令为历史备用，现行构建 / 部署 / 环境以 [`../README.md`](../README.md) §5 与 [`../.dsh-handoff/README.md`](../.dsh-handoff/README.md) 的「环境速查」为准。
 
 ---
 
@@ -11,16 +11,16 @@
 | 项 | 当前值 |
 | --- | --- |
 | 包名 / 命名空间 | `cn.fnnas.fnmusictv` |
-| 版本 | versionCode 3 / versionName `0.1.2`（正式包 ui80；2026-12-28 本地已提交专辑取色色相簇、暂停控制条常显、歌手页重做与修复；vsync / ui81 队列几何 / ui82 歌词脚本校验仍为未提交、未发版） |
+| 版本 | versionCode 3 / versionName `0.1.2`（正式包 ui80；2026-12-28/29 本地已提交专辑取色色相簇、暂停控制条常显、歌手页重做与 1→9 收口、显示名映射、背景过渡、vsync / ui81 / ui82；均未发版） |
 | compileSdk / targetSdk / minSdk | 36 / 34 / 26 |
 | 语言与框架 | Kotlin 2.3 + Jetpack Compose（BOM 2025.09.01）+ Media3 ExoPlayer 1.8.0 + OkHttp 4.12 |
 | 构建 | Gradle 8.14（wrapper）、JDK 21、AGP 声明于 `settings.gradle.kts` |
 | 屏幕假设 | 1920×1080 横屏，**1dp = 1px**（所有设计值按此写死） |
 | 默认服务器 | 代码里两处写死 `http://192.168.1.100:5666`（见 §2.1），实际以登录页填入的地址为准 |
-| 产物 | `dist/飞牛音乐-fnmusictv-0.1.2-release.apk`（**2026-12-26 0.1.2 / ui80 正式发包**，release 外部签名，`e3bd0ba8…f41926`；未含 12-28 本地提交与未提交的 vsync / ui81 / ui82）；`_work/apk/fnmusictv-0.1.2-artist-blur-2026-12-28.apk`（**最新测试包，含全部已提交 + 未提交改动**，`2ebe976f…159a4`，release、versionCode 3 / 0.1.2；2026-12-29 真机复测通过）；`_work/apk/fnmusictv-0.1.2-album-splash-same-color-2026-12-26.apk`（上一测试包，`aa773e6f…4a158`，当时含未提交 ui82 + ui81 + vsync + 过渡页同色）；`_work/apk/fnmusictv-0.1.2-queue-flow-test-2026-12-26.apk`（更早测试包，`121b0f4d…dcde4`）；历史：`dist/飞牛音乐-fnmusictv-0.1.0-release.apk`（ui64，`83c0c3e6…15baa`）；`app/build/outputs/apk/debug/app-debug.apk`（历史 debug 构建） |
+| 产物 | `dist/飞牛音乐-fnmusictv-0.1.2-release.apk`（**2026-12-26 0.1.2 / ui80 正式发包**，release 外部签名，`e3bd0ba8…f41926`；未含 2026-12-28/29 本地提交，含 vsync / ui81 / ui82 与歌手页 1→9 收口）；`_work/apk/fnmusictv-0.1.2-artist-gaps-2026-12-29.apk`（**最新测试包**，`7779b922…4ef71e`，release、versionCode 3 / 0.1.2；2026-12-29 歌手页 1→9 真机通过 + 显示名映射）；`_work/apk/fnmusictv-0.1.2-artist-blur-2026-12-28.apk`（上一测试包，`2ebe976f…159a4`，2026-12-29 44.55 真机复测通过）；`_work/apk/fnmusictv-0.1.2-album-splash-same-color-2026-12-26.apk`（上一测试包，`aa773e6f…4a158`，当时含未提交 ui82 + ui81 + vsync + 过渡页同色）；`_work/apk/fnmusictv-0.1.2-queue-flow-test-2026-12-26.apk`（更早测试包，`121b0f4d…dcde4`）；历史：`dist/飞牛音乐-fnmusictv-0.1.0-release.apk`（ui64，`83c0c3e6…15baa`）；`app/build/outputs/apk/debug/app-debug.apk`（历史 debug 构建） |
 | 签名 | release 已用测试 keystore 外部签名：`tools/fnmusictv-release.keystore` + build-tools 的 `zipalign` / `apksigner`（gradle 仍不配 signingConfig）；debug 包用 debug 签名（见 §3.3） |
 | 明文 HTTP | `android:usesCleartextTraffic="true"`（局域网 http 必需，见 §7） |
-| 单测 | **190 例 = 188 通过 + 2 例联网冒烟默认跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`，真实 NAS 凭据未配；Robolectric 截图/逻辑 + 歌词解析；2026-12-28 22:13 当前工作区口径，含已提交 + 未提交改动），0 失败 / 0 错误；历史口径：2026-12-26 过渡页同色时为 177 例 = 175 通过 + 2 跳过 |
+| 单测 | **190 例 = 188 通过 + 2 例联网冒烟默认跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`，真实 NAS 凭据未配；Robolectric 截图/逻辑 + 歌词解析；2026-12-29 当前工作区口径，全部已本地提交），0 失败 / 0 错误；历史口径：2026-12-26 过渡页同色时为 177 例 = 175 通过 + 2 跳过 |
 | 未验证项 | 设置页「实验室」面板交互（Y-03）：验证时误触退出登录，模拟器会话被清空且未存密码；专辑取色色相簇（`a3f87f3`）真机视觉复验未见记录（仅单测 `AlbumBackdropColorTest` 9 例）；播放页超长歌名（IU《Voice Mail (Korean Ver) [Bonus Track]》）右侧被裁断、未见省略号（`PlayerTitleRow.kt` 既有问题，本轮未修）；SISTAR《바빠》本轮未真机复测（沿用既有单测） |
 
 ---
@@ -86,7 +86,7 @@ C:\Users\<你>\.gradle\wrapper\dists\gradle-8.14-bin\<hash>\gradle-8.14\bin\grad
 
 | 产物 | 路径 |
 | --- | --- |
-| **release APK（主用，真机/模拟器）** | `dist/飞牛音乐-fnmusictv-0.1.2-release.apk`（`assembleRelease` → zipalign → apksigner 外部签名；**2026-12-26 0.1.2 / ui80：队列左切首帧 24px 反向回弹修复；含 0.1.1 喜爱歌曲歌单 / 歌单详情专辑化 / 队列聚焦放大与回弹修复 / 首页双击退出等**，APK SHA-256 `e3bd0ba8…f41926`；2026-12-28 本地提交的专辑取色 / 暂停控制条 / 歌手页改动均不在正式包；ui81 / ui82 / vsync 仍未提交，同样不在正式包；测试包见 §0） |
+| **release APK（主用，真机/模拟器）** | `dist/飞牛音乐-fnmusictv-0.1.2-release.apk`（`assembleRelease` → zipalign → apksigner 外部签名；**2026-12-26 0.1.2 / ui80：队列左切首帧 24px 反向回弹修复；含 0.1.1 喜爱歌曲歌单 / 歌单详情专辑化 / 队列聚焦放大与回弹修复 / 首页双击退出等**，APK SHA-256 `e3bd0ba8…f41926`；2026-12-28/29 本地提交（专辑取色 / 暂停控制条 / 歌手页 1→9 收口 / 显示名映射 / vsync / ui81 / ui82）均不在正式包；测试包见 §0） |
 | 调试 APK（历史构建） | `fnmusictv/app/build/outputs/apk/debug/app-debug.apk` → 归档副本 `dist/飞牛音乐-fnmusictv-0.1.0.apk`（debug 签名） |
 | 源码快照 | `dist/fnmusictv-src.zip`（**仍为 2026-12-24 ui64 快照，147 文件**；未含 0.1.1 / 0.1.2、2026-12-28 本地提交与 2026-12-26 未发布 ui81 / ui82 / vsync 改动，待下次发版刷新） |
 | 真机/模拟器截图 | `dist/screenshots/device/`（当前 144 张，含 2026-12-19 五节滚动模型证据 `artist-scroll-*` / `album-scroll-*` / `song-scroll-*` / `recent-scroll-*` / `playlist-scroll-*`） |
