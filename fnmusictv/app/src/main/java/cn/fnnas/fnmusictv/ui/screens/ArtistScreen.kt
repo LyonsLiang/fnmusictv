@@ -69,6 +69,8 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
@@ -109,7 +111,7 @@ import kotlin.math.roundToInt
  * - 标题行下方直接是「歌曲排行」：最多 14 首，2 行横向滚动（每列上下两首，上下键在同列切换），
  *   普通气泡 560×112、聚焦气泡 610×122（只缩放绘制不改布局槽），行列间距 40、左边距 80；
  *   p1 里「焦点落到代表专辑时，第二行歌曲在最上面」由本页的焦点滚动实现；
- * - 下面保持「代表专辑」（两张 1210×600 大卡）与「专辑」横排不动。
+ * - 下面保持「代表专辑」（两张 1160×580 大卡，聚焦 1.043× 放大到 1210×605）与「专辑」横排不动。
  *   - 代表专辑取 Apple Music 编辑手记（`AlbumIntroStore`）；陶喆固定《黑色柳丁》《I'm O.K.》。
  * - 已按要求移除「最新发行」「热门歌曲」「音乐视频」。
  */
@@ -258,11 +260,12 @@ fun ArtistScreen(
     }
 
     val density = LocalDensity.current
-    // p1 里第二行歌曲槽顶（LazyRow 顶 + 5 内容内边距 + 112 卡高 + 40 行距）滚到视口 y≈15。
+    // 参考 5/6/8：焦点在代表专辑时，第二行歌曲槽顶 = 视口 y≈26
+    // （LazyRow 顶 + 5 内容内边距 + 112 卡高 + 40 行距）。
     val rankSecondRowOffsetPx = with(density) {
         (RANK_CONTENT_PADDING + RANK_CARD_HEIGHT + RANK_CARD_GAP).toPx()
     }
-    val rankAnchorY = with(density) { 15.dp.toPx() }
+    val rankAnchorY = with(density) { 26.dp.toPx() }
     // 记录歌曲排行 LazyRow 在窗口中的 y（只在它的 onGloballyPositioned 时更新），用来平滑地
     // 把「第二行歌曲」对准视口顶部。返回自专辑页等极端情况由可见性守卫触发 fallback。
     // 用普通容器而不是 State：这个值只在焦点回调里按需读取，滚动时每帧写 State 会无谓地
@@ -270,6 +273,15 @@ fun ArtistScreen(
     val rankRowTopPx = remember { FloatBox() }
     val scope = rememberCoroutineScope()
     var verticalScrollJob by remember { mutableStateOf<Job?>(null) }
+    var featuredScrollJob by remember { mutableStateOf<Job?>(null) }
+    // 参考 5/6/8：焦点在代表专辑时，下一段（专辑区）比焦点在专辑行（9 号）时整体低约 18px。
+    // 用绘制位移复现（不改布局高度）：9 号页焦点在专辑行时位移为 0，专辑行 320 锚点保持精确。
+    var featuredRowFocused by remember { mutableStateOf(false) }
+    val featuredSectionShift by animateDpAsState(
+        targetValue = if (featuredRowFocused) FEATURED_FOCUSED_SECTION_SHIFT else 0.dp,
+        animationSpec = androidx.compose.animation.core.tween(FEATURED_FOCUS_MS),
+        label = "artistFeaturedSectionShift",
+    )
     // 2026-12-29：专辑横排获得焦点时，参考会为 1.15× 放大多让出约 20px 顶部空间
     // （5 号页未聚焦封面顶 941 / 标签字形底 922；9 号页聚焦封面顶 321 / 标签底 302）。
     var albumRowFocused by remember { mutableStateOf(false) }
@@ -318,8 +330,9 @@ fun ArtistScreen(
     }
 
     fun focusFeaturedCard() {
-        // p1（cap_2026_1226_092412）：焦点进入「代表专辑」时，视口顶部露出歌曲排行第二行，
-        // 代表专辑标题和 600 高卡片完整可见。只在本页处理；代表专辑/专辑自身不再改版。
+        // 参考 5/6/8：焦点进入「代表专辑」时，第二行歌曲槽顶滚到视口 y≈26，
+        // 代表专辑标题（字形 196..224）与聚焦后的卡片（237.5..842.5）完整可见。
+        // 只在本页处理；代表专辑/专辑自身不再改版。
         backdropBlur.value = true
         verticalScrollJob?.cancel()
         verticalScrollJob = scope.launch {
@@ -330,11 +343,41 @@ fun ArtistScreen(
                 if (abs(delta) > 0.5f) runCatching { scroll.animateScrollBy(delta) }
                 return@launch
             }
-            // 当前歌曲排行不在视口：直接动画到「第二行顶 = 15」的最终锚点。
-            // 排行 item 顶到第二行顶还要算分区标题 51 + 间距 1（旧实现用 142，少算标题 → 落 67px）。
+            // 当前歌曲排行不在视口：直接动画到「第二行顶 = 26」的最终锚点。
+            // 排行 item 顶到第二行顶还要算分区标题 51 + 间距 2（旧实现用 142，少算标题 → 落 67px）。
             val labelOffsetPx = with(density) { (SECTION_LABEL_HEIGHT + RANK_LABEL_SPACER).toPx() }
             val anchorOffset = (labelOffsetPx + rankSecondRowOffsetPx - rankAnchorY).roundToInt()
             runCatching { scroll.animateScrollToItem(RANK_ITEM_INDEX, scrollOffset = anchorOffset) }
+        }
+    }
+
+    /**
+     * 2026-12-29（代表专辑缩放）：聚焦卡绕中心放大 1.043×，左右各外扩 25px。
+     * 参考 5/6 号：左卡聚焦时行滚到 0（base 80..1240 → 放大 55..1265），
+     * 右卡聚焦时行滚到末尾（base 680..1840 → 放大 655..1865）。
+     * 规则 = 让未聚焦布局槽的卡片完整落在 80..1840 安全区内，放大后自然外扩到 55/1865。
+     * 不用默认 bringIntoView：它只按布局槽滚动，算不出放大后的外扩量。
+     */
+    fun revealFeaturedCard(index: Int) {
+        if (topAlbums.isEmpty()) return
+        val cardPx = with(density) { FEATURED_CARD_WIDTH.toPx() }
+        val gapPx = with(density) { FEATURED_CARD_GAP.toPx() }
+        val marginPx = with(density) { FEATURED_ROW_MARGIN.toPx() }
+        val pitchPx = cardPx + gapPx
+        // 横向 80 边距在滚动内容里（滚动容器全屏 1920，不裁掉聚焦放大外扩的 25px）：
+        // 内容宽 = 80 + 卡 + 间距 + 卡 + 80；viewport = 内容宽 − maxScroll。
+        val contentPx = 2 * marginPx + topAlbums.size * cardPx + (topAlbums.size - 1) * gapPx
+        val maxScroll = featuredScroll.maxValue
+        if (maxScroll <= 0 || maxScroll == Int.MAX_VALUE) return
+        val viewportPx = contentPx - maxScroll
+        // 让布局槽卡片完整落在 80..1840：末张右缘 1840（放大后 1865），首张左缘 80（放大后 55）。
+        val target = (marginPx + index * pitchPx + cardPx - (viewportPx - marginPx))
+            .coerceIn(0f, maxScroll.toFloat())
+            .roundToInt()
+        if (featuredScroll.value == target) return
+        featuredScrollJob?.cancel()
+        featuredScrollJob = scope.launch {
+            runCatching { featuredScroll.animateScrollTo(target) }
         }
     }
 
@@ -346,6 +389,9 @@ fun ArtistScreen(
         backdropBlur.value = true
         // 从专辑详情返回时由 restore 精确还原三个滚动位置，这里不要抢滚动。
         if (suppressAlbumRowScroll) return
+        // 参考 9 号：焦点进专辑行时，上方代表专辑行停在右对齐（左卡 −520..640、右卡 680..1840）；
+        // 8→9 由左对齐（0）滑到行尾（600）。从右卡（6）下来本来就在行尾，无额外位移。
+        if (topAlbums.isNotEmpty()) revealFeaturedCard(topAlbums.lastIndex)
         verticalScrollJob?.cancel()
         verticalScrollJob = scope.launch {
             val targetY = with(density) { ALBUM_CARD_FOCUS_ANCHOR.roundToPx() }
@@ -364,7 +410,8 @@ fun ArtistScreen(
                 with(density) { HERO_CIRCLE_SIZE.toPx() },      // 播放 / 收藏 / 更多圆钮
                 with(density) { RANK_CARD_HEIGHT.toPx() },      // 歌曲气泡高度（LazyColumn 纵向）
                 with(density) { RANK_CARD_WIDTH.toPx() },       // 歌曲气泡宽度（LazyRow 横向）
-                with(density) { FEATURED_CARD_HEIGHT.toPx() },  // 代表专辑卡（LazyColumn 纵向）
+                with(density) { FEATURED_CARD_HEIGHT.toPx() },  // 代表专辑卡高度（LazyColumn 纵向）
+                with(density) { FEATURED_CARD_WIDTH.toPx() },   // 代表专辑卡宽度（行内横向由 revealFeaturedCard 控制）
                 with(density) { ALBUM_CARD_WIDTH.toPx() },      // 专辑卡宽度（LazyRow 横向，本页显式滚动）
             ),
             // 专辑卡焦点节点高度随标题行数约 417/426（离屏）——纵向也不让系统默认滚动，
@@ -457,36 +504,48 @@ fun ArtistScreen(
                 // ③ 代表专辑（E05：带 Apple Music 编辑手记的专辑；陶喆固定黑色柳丁 / I'm O.K.）
                 if (topAlbums.isNotEmpty()) {
                     item(key = "featured-header") {
-                        Spacer(Modifier.height(55.dp))
+                        // 参考 5 号：第二行歌曲底 137.5 → 标题字形顶 196（58.5）；
+                        // 标题字形底 224 → 未聚焦卡顶 250（26），聚焦卡顶 237.5 由缩放外扩 12.5 得到。
+                        Spacer(Modifier.height(43.dp))
                         Box(Modifier.padding(start = 80.dp)) { SectionLabel("代表专辑") }
-                        // 2026-12-29：参考锚点页卡片顶 238、标签字形 196..224；标题行盒固定 51 后
-                        // 这里间距 15 → 0，卡片顶与参考一致（同时让 4 号页滚动 64 时露出卡片顶）。
                         Spacer(Modifier.height(0.dp))
                     }
                     item(key = "featured-row") {
-                        Row(
-                            // padding 必须放在 horizontalScroll 外层：放进可滚动内容里的话，
-                            // 焦点回到最左卡时 bringIntoView 会把这个 60px 左内边距一起滚出视口
-                            // （真机表现为「代表专辑」整排贴到屏幕左边界）。
-                            // 2026-12-29：左右各 60；右卡聚焦时不再贴到 1920。
-                            Modifier.fillMaxWidth().padding(horizontal = 60.dp).horizontalScroll(featuredScroll),
-                            horizontalArrangement = Arrangement.spacedBy(20.dp),
-                        ) {
-                            topAlbums.forEachIndexed { index, album ->
-                                FeaturedAlbumCard(
-                                    album = album,
-                                    intro = topAlbumIntros.getOrNull(index),
-                                    onOpen = {
-                                        recordAlbumReturn(it, ArtistAlbumEntry.Featured)
-                                        onOpenAlbum(it)
-                                    },
-                                    onFocused = { focusFeaturedCard() },
-                                    focusRequester = featuredFocus[album.guid],
-                                    upFocus = featuredUpFocus,
-                                    downFocus = albumFirstFocus,
-                                    leftFocus = topAlbums.getOrNull(index - 1)?.let { featuredFocus[it.guid] },
-                                    rightFocus = topAlbums.getOrNull(index + 1)?.let { featuredFocus[it.guid] },
-                                )
+                        Box(Modifier.fillMaxWidth().onFocusChanged { featuredRowFocused = it.hasFocus }) {
+                            Row(
+                                // 参考 5/6：行边距 80 + 间距 40 + base 卡 1160×580。
+                                // 边距必须放在 horizontalScroll 的**内容里**（旧实现放外层会把滚动容器裁在
+                                // x=80..1840：真机 06 帧左卡被裁到 x<60 不可见、聚焦外扩 25px 也会被切）。
+                                // 内容宽 80+1160+40+1160+80 = 2520，viewport 1920，maxScroll 600；
+                                // 滚动 0 时左卡 80..1240（放大 55..1265），滚到 600 时右卡 680..1840（放大 655..1865）。
+                                // 高度 606 = 13 + 580 + 13：横向滚动容器会按自身高度裁切，必须把
+                                // 聚焦时上下各外扩 12.5px 的余量留在滚动视口内（同歌曲行 5 / 专辑行 24 的做法）。
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(FEATURED_ROW_HEIGHT)
+                                    .horizontalScroll(featuredScroll)
+                                    .padding(horizontal = FEATURED_ROW_MARGIN, vertical = FEATURED_ROW_VPAD),
+                                horizontalArrangement = Arrangement.spacedBy(FEATURED_CARD_GAP),
+                            ) {
+                                topAlbums.forEachIndexed { index, album ->
+                                    FeaturedAlbumCard(
+                                        album = album,
+                                        intro = topAlbumIntros.getOrNull(index),
+                                        onOpen = {
+                                            recordAlbumReturn(it, ArtistAlbumEntry.Featured)
+                                            onOpenAlbum(it)
+                                        },
+                                        onFocused = {
+                                            focusFeaturedCard()
+                                            revealFeaturedCard(index)
+                                        },
+                                        focusRequester = featuredFocus[album.guid],
+                                        upFocus = featuredUpFocus,
+                                        downFocus = albumFirstFocus,
+                                        leftFocus = topAlbums.getOrNull(index - 1)?.let { featuredFocus[it.guid] },
+                                        rightFocus = topAlbums.getOrNull(index + 1)?.let { featuredFocus[it.guid] },
+                                    )
+                                }
                             }
                         }
                     }
@@ -494,29 +553,37 @@ fun ArtistScreen(
 
                 // ④ 专辑：LazyRow 惰性组合（周杰伦 15 张时只建视口内的几张）
                 item(key = "albums-header") {
-                    Spacer(Modifier.height(50.dp))
-                    Box(Modifier.padding(start = 80.dp)) { SectionLabel("专辑") }
-                    // 未聚焦时横排上内边距 2，聚焦后 24（由 AlbumLazyRow 内部切换），间距改为 0。
-                    Spacer(Modifier.height(0.dp))
+                    // 参考 9 号（行顶锚到 320）：代表专辑未聚焦卡底 231.5 → 专辑字形顶 278..306
+                    // → 聚焦封面顶 320；这里 24 + 51 + 1 = 76 让行顶落在内容坐标 1805。
+                    // 焦点在代表专辑（5/6/8）时整段视觉下移 18px（参考专辑区 895..921，而不是 877..905）。
+                    Column(Modifier.graphicsLayer { translationY = featuredSectionShift.toPx() }) {
+                        Spacer(Modifier.height(24.dp))
+                        Box(Modifier.padding(start = 80.dp)) { SectionLabel("专辑") }
+                        // 未聚焦时横排上内边距 2，聚焦后 24（由 AlbumLazyRow 内部切换）。
+                        Spacer(Modifier.height(1.dp))
+                    }
                 }
                 item(key = "albums-row") {
-                    Box(Modifier.fillMaxWidth().onFocusChanged { albumRowFocused = it.hasFocus }) {
-                        AlbumLazyRow(
-                            albums = sortedAlbums,
-                            state = albumRowState,
-                            rowFocused = albumRowFocused,
-                            onOpen = {
-                                recordAlbumReturn(it, ArtistAlbumEntry.Row)
-                                onOpenAlbum(it)
-                            },
-                            focusFor = { guid -> albumRowFocus[guid] },
-                            suppressAutoScroll = { suppressAlbumRowScroll },
-                            onFocused = { focusAlbumCard() },
-                        )
+                    Column(Modifier.graphicsLayer { translationY = featuredSectionShift.toPx() }) {
+                        Box(Modifier.fillMaxWidth().onFocusChanged { albumRowFocused = it.hasFocus }) {
+                            AlbumLazyRow(
+                                albums = sortedAlbums,
+                                state = albumRowState,
+                                rowFocused = albumRowFocused,
+                                onOpen = {
+                                    recordAlbumReturn(it, ArtistAlbumEntry.Row)
+                                    onOpenAlbum(it)
+                                },
+                                focusFor = { guid -> albumRowFocus[guid] },
+                                suppressAutoScroll = { suppressAlbumRowScroll },
+                                onFocused = { focusAlbumCard() },
+                            )
+                        }
+                        // 2026-12-29：参考 9 号页把专辑行滚到视口 320（下方由「音乐视频」行提供余量）；
+                        // 本 App 按用户要求不做音乐视频，这里用底部留白提供同样的可滚动余量。
+                        // 代表专辑卡降为 580 后上方内容少了 30px，留白 300 → 340 保证 320 锚点仍能滚到。
+                        Spacer(Modifier.height(340.dp))
                     }
-                    // 2026-12-29：参考 9 号页把专辑行滚到视口 320（下方由「音乐视频」行提供余量）；
-                    // 本 App 按用户要求不做音乐视频，这里用底部留白提供同样的可滚动余量。
-                    Spacer(Modifier.height(300.dp))
                 }
             }
         }
@@ -699,7 +766,9 @@ private fun AlbumCoverCard(
         label = "artistAlbumScale",
     )
     val labelShift by animateDpAsState(
-        targetValue = if (focused) 24.dp else 0.dp,
+        // 2026-12-29：专辑行锚点修正到 320 后，参考 9 号聚焦标题 703..724 / 年份 739..759；
+        // 未聚焦卡片标题 676 与参考一致。24 → 26 让聚焦文字再下移 2px。
+        targetValue = if (focused) 26.dp else 0.dp,
         animationSpec = androidx.compose.animation.core.tween(220),
         label = "artistAlbumLabelShift",
     )
@@ -722,29 +791,33 @@ private fun AlbumCoverCard(
         ) {
             Cover(FnHttp.coverUrl(album.coverId, 320), Modifier.fillMaxSize(), targetPx = 320)
         }
-        // 参考封面底 → 标题字形顶约 9px；首行字形偏移约 9，故间距取 1。
-        Spacer(Modifier.height(1.dp))
-        Column(Modifier.graphicsLayer { translationY = labelShift.toPx() }) {
+        // 参考 9 号：未聚焦封面底 665 → 标题字形顶 676（+11）；封面盒底 + 间距 5 ≈ 字形顶。
+        Spacer(Modifier.height(5.dp))
+        Column(Modifier.fillMaxWidth().graphicsLayer { translationY = labelShift.toPx() }) {
             StretchedText(
                 album.name,
+                modifier = Modifier.fillMaxWidth(),
                 style = TextStyle(
                     fontFamily = SfProFontFamily,
                     fontSize = 30.sp,
                     // 参考实测：聚焦 #E0E0E0；未聚焦标题核心约 #A0A0A0（当前 #EDEDED 过亮）。
                     color = if (focused) Color(0xFFE0E0E0) else Color(0xFFA0A0A0),
                 ),
+                textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(2.dp))
             StretchedText(
                 album.year.orEmpty(),
+                modifier = Modifier.fillMaxWidth(),
                 style = TextStyle(
                     fontFamily = SfProFontFamily,
                     fontSize = 28.sp,
                     // 参考实测：聚焦年份约 #A0A0A0；未聚焦约 #7E7E80（当前 #8E8E90 略亮）。
                     color = if (focused) Color(0xFFA0A0A0) else Color(0xFF7E7E80),
                 ),
+                textAlign = TextAlign.Center,
                 maxLines = 1,
             )
         }
@@ -913,7 +986,8 @@ private fun SongRankCard(
 }
 
 /**
- * 代表专辑大卡：1210×600，左 605 封面 + 浅色说明面板（名称 / 年份 / 简介）。
+ * 代表专辑大卡：未聚焦 1160×580（左 580 封面 + 580 说明面板），聚焦时绕中心放大 1.043×
+ * 到 1210×605（参考 5/6 号实测；只缩放绘制，布局槽保持 1160×580）。
  * 简介 = Apple Music 编辑手记（`AlbumIntroStore`），固定 3 行截断；没有介绍时退回占位文案 [albumBlurb]。
  */
 @Composable
@@ -929,10 +1003,19 @@ private fun FeaturedAlbumCard(
     rightFocus: FocusRequester? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
+    // 参考未聚焦 1160×580 → 聚焦 1210×605（1.043×，绕卡片中心）；与歌曲胶囊 / 专辑封面同一套绘制缩放。
+    val scale by animateFloatAsState(
+        targetValue = if (focused) FEATURED_FOCUS_SCALE else 1f,
+        animationSpec = androidx.compose.animation.core.tween(FEATURED_FOCUS_MS),
+        label = "artistFeaturedCardScale",
+    )
     Row(
         Modifier
-            .width(1210.dp)
+            .width(FEATURED_CARD_WIDTH)
             .height(FEATURED_CARD_HEIGHT)
+            // 缩放放在 clip / background 之前：整张卡（封面 + 面板 + 文字）一起放大；
+            // 焦点节点仍是 1160×580 的布局槽，聚焦命中区不随动画抖动。
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(22.dp))
             // 参考：聚焦卡面板 #E0E0E0；未聚焦卡是白色 13% 半透明面板（实测随背景 100→82）+ 浅色字。
             .background(if (focused) FEATURED_FOCUS_BG else FEATURED_IDLE_PANEL)
@@ -955,46 +1038,60 @@ private fun FeaturedAlbumCard(
             }
             .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { onOpen(album) },
     ) {
-        Box(Modifier.width(605.dp).height(FEATURED_CARD_HEIGHT).background(Color(0xFF2C2C2E))) {
+        Box(Modifier.width(FEATURED_COVER_WIDTH).height(FEATURED_CARD_HEIGHT).background(Color(0xFF2C2C2E))) {
             Cover(FnHttp.coverUrl(album.coverId, 640), Modifier.fillMaxSize(), targetPx = 640)
         }
-        // 2026-12-29：参考面板文字左内边距 ≈19（面板 660 / 标题 679）；40 → 20。
-        // 参考文字：标题 32sp / 年份 30sp / 正文 28sp 行距 38；标题字形顶 = 卡顶 + 约 213。
-        Column(Modifier.padding(start = 20.dp, top = 206.dp, end = 20.dp)) {
+        // 参考面板文字左内边距 ≈19（面板 660 / 标题墨迹 679）→ 布局 17 + 字形左偏 2；
+        // 标题字形顶 = 未聚焦卡顶 +204（聚焦后绕中心放大 ≈ +213）。
+        // 卡顶由 238（旧 1210×600 聚焦槽）改为未聚焦 250：padding top 206 → 198，
+        // 让未聚焦标题字形顶仍落在 454、聚焦放大后落在 450（参考 5/6 实测）。
+        Column(Modifier.padding(start = 17.dp, top = 198.dp, end = 20.dp)) {
             StretchedText(
                 album.name,
                 style = TextStyle(
                     fontFamily = SfProFontFamily,
                     fontSize = 32.sp,
+                    // 2026-12-29：标题行推进固定 42（CJK fallback 自然 42.2 / 拉丁 36.5 差 5.7px，会把
+                    // 同一行两张卡片的年份 / 正文错开）；配合 Trim.None 让单行标题的行高真正生效。
+                    lineHeight = 42.sp,
+                    lineHeightStyle = LineHeightStyle(
+                        alignment = LineHeightStyle.Alignment.Top,
+                        trim = LineHeightStyle.Trim.None,
+                    ),
                     color = if (focused) Color(0xFF000000) else FEATURED_IDLE_TITLE,
                     fontWeight = FontWeight.Medium,
                 ),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(0.dp))
-            StretchedText(
-                album.year.orEmpty(),
-                style = TextStyle(
-                    fontFamily = SfProFontFamily,
-                    fontSize = 30.sp,
-                    color = if (focused) Color(0xFF848484) else FEATURED_IDLE_TEXT,
-                ),
-            )
-            Spacer(Modifier.height(3.dp))
-            StretchedText(
-                // Apple Music 编辑手记正文（换行分段按原样渲染）；没有介绍时退回占位文案。
-                intro?.takeIf { it.isNotBlank() } ?: albumBlurb(album),
-                style = TextStyle(
-                    fontFamily = SfProFontFamily,
-                    fontSize = 28.sp,
-                    lineHeight = 38.sp,
-                    color = if (focused) Color(0xFF848484) else FEATURED_IDLE_TEXT,
-                ),
-                // 固定 3 行截断，与 Apple Music 卡片一致。
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // 参考 5/6：标题字形顶 → 年份字形顶 = 39（CJK）/ 42（拉丁），而标题本身 y 已对齐；
+            // CJK fallback 自然行高 42.2 无法再压低，所以年份 / 正文整组上移 3px。
+            Column(Modifier.graphicsLayer { translationY = (-3).dp.toPx() }) {
+                StretchedText(
+                    album.year.orEmpty(),
+                    style = TextStyle(
+                        fontFamily = SfProFontFamily,
+                        fontSize = 30.sp,
+                        color = if (focused) Color(0xFF848484) else FEATURED_IDLE_TEXT,
+                    ),
+                )
+                // 参考 5/6：年份墨迹底 514 → 正文顶 531（间距 17）。
+                Spacer(Modifier.height(3.dp))
+                StretchedText(
+                    // Apple Music 编辑手记正文（换行分段按原样渲染）；没有介绍时退回占位文案。
+                    intro?.takeIf { it.isNotBlank() } ?: albumBlurb(album),
+                    style = TextStyle(
+                        fontFamily = SfProFontFamily,
+                        fontSize = 28.sp,
+                        // 2026-12-29：参考聚焦正文行距 ≈37.5（未聚焦 36），÷ 1.043 缩放 → base 36。
+                        lineHeight = 36.sp,
+                        color = if (focused) Color(0xFF848484) else FEATURED_IDLE_TEXT,
+                    ),
+                    // 固定 3 行截断，与 Apple Music 卡片一致。
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -1049,8 +1146,11 @@ private const val SECTION_LABEL_LINE_HEIGHT = 51
 /** 2026-12-29（1.5）：焦点落在歌曲排行第二行时页面整体上滚量（参考 4/7 号约 64px）。 */
 private val RANK_SECOND_ROW_FOCUS_SCROLL = 64.dp
 
-/** 歌曲排行分区标题与 LazyRow 之间的间距（标题行盒 51 + 1，再加上 5+112+40 才是第二行顶）。 */
-private val RANK_LABEL_SPACER = 1.dp
+/**
+ * 歌曲排行分区标题与 LazyRow 之间的间距（标题行盒 51 + 2，再加上 5+112+40 才是第二行顶）。
+ * 2026-12-29 代表专辑缩放轮：参考 4/5 号实测第一行卡顶 760、第二行 912（旧实现 759 / 911，高 1px）。
+ */
+private val RANK_LABEL_SPACER = 2.dp
 
 /** 2026-12-29：专辑卡聚焦时整行滚动锚点（参考 9 号：专辑标题字形顶 279、聚焦封面顶 320）。 */
 private val ALBUM_CARD_FOCUS_ANCHOR = 320.dp
@@ -1076,8 +1176,32 @@ private val FEATURED_IDLE_PANEL = Color(0x21FFFFFF)
 private val FEATURED_IDLE_TITLE = Color(0xFFA5A6A6)
 private val FEATURED_IDLE_TEXT = Color(0xFF8E8E8E)
 
-/** 代表专辑大卡高度（不随这次改版变化，仅给焦点滚动 spec 识别用）。 */
-private val FEATURED_CARD_HEIGHT = 600.dp
+/**
+ * 代表专辑大卡（2026-12-29 参考 5/6 实测）：未聚焦 1160×580、聚焦 1210×605（1.043×，绕中心），
+ * 行左右边距 80、卡间距 40、聚焦左卡 55..1265 / 右卡 655..1865。
+ */
+private val FEATURED_CARD_WIDTH = 1160.dp
+private val FEATURED_CARD_HEIGHT = 580.dp
+private val FEATURED_COVER_WIDTH = 580.dp
+private val FEATURED_CARD_GAP = 40.dp
+private val FEATURED_ROW_MARGIN = 80.dp
+
+/** 横向滚动容器高度 606 = 13 + 580 + 13：给聚焦缩放上下各外扩 12.5px 留出裁切余量。 */
+private val FEATURED_ROW_VPAD = 13.dp
+private val FEATURED_ROW_HEIGHT = FEATURED_CARD_HEIGHT + FEATURED_ROW_VPAD * 2f
+
+/** 1210 / 1160 ≈ 1.0431（参考 5/6：未聚焦 1160×580 → 聚焦 1210×605）。 */
+private const val FEATURED_FOCUS_SCALE = 1210f / 1160f
+
+/** 代表专辑卡聚焦缩放时长；本机动画缩放 0.5× 时实际约 110ms（歌曲卡 200 / 专辑封面 220 同量级）。 */
+private const val FEATURED_FOCUS_MS = 220
+
+/**
+ * 焦点在代表专辑（5/6/8 号）时，下一段「专辑」整体比焦点在专辑行（9 号）时低约 18px：
+ * 参考 5/6/8 专辑字形 895..921、9 号 278..306（换算内容坐标差 ≈18.5）。
+ * 用绘制位移复现，不改布局高度，9 号页专辑行 320 锚点仍精确。
+ */
+private val FEATURED_FOCUSED_SECTION_SHIFT = 18.dp
 
 /** 底部「专辑」横排卡片尺寸 / 间距（与 AlbumLazyRow 的 contentPadding、槽位一致）。 */
 private val ALBUM_CARD_WIDTH = 320.dp

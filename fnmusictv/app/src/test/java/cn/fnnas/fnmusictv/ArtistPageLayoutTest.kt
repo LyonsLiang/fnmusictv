@@ -289,29 +289,36 @@ class ArtistPageLayoutTest {
         settle(200)
         val rowTop = scrollNodes().first { it.boundsInRoot.height in 200f..400f && it.boundsInRoot.width >= 1900f }
             .boundsInRoot.top
-        // 页面锚点公式（ArtistScreen.focusFeaturedCard）：delta = rankRowTop + (5 + 112 + 40) - 15。
+        // 页面锚点公式（ArtistScreen.focusFeaturedCard）：delta = rankRowTop + (5 + 112 + 40) - 26。
         // Robolectric 里焦点不可用，这里用语义 ScrollBy 施加同一段位移，验证锚点几何结果与截图。
-        val anchorDelta = rowTop + (5f + 112f + 40f) - 15f
+        val anchorDelta = rowTop + (5f + 112f + 40f) - 26f
         val colIdx = scrollIndexOf { it.boundsInRoot.height >= 1000f && it.boundsInRoot.width >= 1900f }
         assertTrue("应能找到整页纵向 LazyColumn", colIdx >= 0)
         val column = composeRule.onAllNodes(hasScrollAction())[colIdx]
         column.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, anchorDelta) }
         settle(400)
 
-        // 1.5 锚点状态：第二行歌曲顶 ≈ 15；代表专辑两张 1210×600 大卡纵向完整可见、左卡横向完整。
+        // 1.5 锚点状态：第二行歌曲顶 ≈ 26；代表专辑两张 1160×580 大卡纵向完整可见、左卡横向完整。
         val anchored = songNode("月亮代表谁的心")
         assertNotNull("锚点滚动后应能看到第二行「月亮代表谁的心」", anchored)
         val secondTop = anchored!!.boundsInRoot.top
-        assertTrue("第二行歌曲应滚到视口顶部（期望 ≈15，实际 $secondTop）", near(secondTop, 15f, 3f))
+        assertTrue("第二行歌曲应滚到视口顶部（期望 ≈26，实际 $secondTop）", near(secondTop, 26f, 3f))
         // 第一行被滚出视口顶部之外（若仍组合，其 bottom 应 <= 0 左右；若被回收则不存在）。
         songNode("找自己")?.let { first ->
             assertTrue("锚点状态下第一行应已滚出视口（bottom=${first.boundsInRoot.bottom}）", first.boundsInRoot.bottom <= 2f)
         }
-        val featuredCards = clickables().filter { it.size.width == 1210 && it.size.height == 600 }
-        assertEquals("代表专辑应有两张 1210×600 卡片", 2, featuredCards.size)
+        // 2026-12-29（参考 5/6）：未聚焦 1160×580，聚焦 1.043× 绕中心放大到 1210×605（只缩放绘制，布局槽不变）。
+        val featuredCards = clickables().filter { it.size.width == 1160 && it.size.height == 580 }
+        assertEquals("代表专辑应有两张 1160×580 卡片", 2, featuredCards.size)
         val featuredSorted = featuredCards.sortedBy { it.boundsInRoot.left }
         val leftCard = featuredSorted[0].boundsInRoot
         val rightCard = featuredSorted[1].boundsInRoot
+        assertEquals("左卡左边距 80", 80f, leftCard.left, 0.5f)
+        assertEquals("左卡右边 1240", 1240f, leftCard.right, 0.5f)
+        assertEquals("卡间距 40", 40f, rightCard.left - leftCard.right, 0.5f)
+        assertEquals("右卡左边 1280", 1280f, rightCard.left, 0.5f)
+        assertEquals("聚焦锚点下未聚焦卡顶 250", 250f, leftCard.top, 1.5f)
+        assertEquals("聚焦锚点下未聚焦卡底 830", 830f, leftCard.bottom, 1.5f)
         assertTrue("左卡完整可见: $leftCard", leftCard.left >= 0f && leftCard.right <= 1920f)
         assertTrue("左卡纵向完整可见: $leftCard", leftCard.top >= 0f && leftCard.bottom <= 1080f)
         assertTrue("右卡进入视口: $rightCard", rightCard.left > 0f && rightCard.left < 1920f)
