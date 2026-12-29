@@ -6,10 +6,12 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.util.LruCache
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -39,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -149,9 +152,9 @@ fun ArtistScreen(
     // 从代表专辑按上回歌曲排行时，焦点一离开代表专辑就开始淡出，和回顶动画同时进行，
     // 不再等滚到 0 才从模糊突然变清晰（2026-12-29 真机反馈）。
     // 初始值按快照的滚动位置取，避免从专辑页返回时先闪一帧清晰背景。
-    val backdropBlur = remember(scroll) {
-        mutableStateOf(scroll.firstVisibleItemIndex > 0 || scroll.firstVisibleItemScrollOffset > 0)
-    }
+    // 2026-12-29：只有从专辑页返回（焦点在代表专辑 / 专辑卡）才以模糊态起手；
+    // 从播放页返回歌曲第二行时滚动位置是 64，旧写法 offset>0 会闪一帧模糊（焦点其实在清晰区）。
+    val backdropBlur = remember(scroll) { mutableStateOf(albumReturnSnap != null) }
     // 歌曲卡按 track guid 建 requester：歌曲排行是异步算的 / 冷启动快照后到时，requester 跟着歌走。
     val songs = remember(tracks) { tracks.take(14) }
     val cardFocus = remember(songs) { songs.associate { it.guid to FocusRequester() } }
@@ -267,14 +270,50 @@ fun ArtistScreen(
     val rankRowTopPx = remember { FloatBox() }
     val scope = rememberCoroutineScope()
     var verticalScrollJob by remember { mutableStateOf<Job?>(null) }
+    // 2026-12-29：专辑横排获得焦点时，参考会为 1.15× 放大多让出约 20px 顶部空间
+    // （5 号页未聚焦封面顶 941 / 标签字形底 922；9 号页聚焦封面顶 321 / 标签底 302）。
+    var albumRowFocused by remember { mutableStateOf(false) }
+    // 2026-12-29：按参考 1→9 顺序补显式跨区块焦点链（几何搜索落不到行首 / 跨不回代表专辑）。
+    // 目标 requester 只在目标卡真正处于组合树 / 可见时才启用：LazyRow 横向滚走后首列会被回收，
+    // 直接 requestFocus 会抛「FocusRequester is not initialized」；此时退回几何搜索（不崩）。
+    val rankFirstColumnVisible by remember(songs) {
+        derivedStateOf { rankRowState.layoutInfo.visibleItemsInfo.any { it.index == 0 } }
+    }
+    val featuredRowVisible by remember {
+        derivedStateOf { scroll.layoutInfo.visibleItemsInfo.any { it.key == "featured-row" } }
+    }
+    val albumFirstVisible by remember {
+        derivedStateOf { albumRowState.layoutInfo.visibleItemsInfo.any { it.index == 0 } }
+    }
+    val songFirstFocus = if (rankFirstColumnVisible) songs.getOrNull(0)?.let { cardFocus[it.guid] } else null
+    val songSecondFocus = if (rankFirstColumnVisible) songs.getOrNull(1)?.let { cardFocus[it.guid] } else null
+    val sortedAlbums = remember(albums) { albumsByReleaseYear(albums) }
+    val featuredFirstFocus = if (featuredRowVisible) {
+        topAlbums.firstOrNull()?.let { featuredFocus[it.guid] }
+    } else {
+        null
+    }
+    val albumFirstFocus = if (albumFirstVisible) {
+        sortedAlbums.firstOrNull()?.let { albumRowFocus[it.guid] }
+    } else {
+        null
+    }
+    // 第二行歌曲的「下一段」：代表专辑第一张；没有代表专辑就落专辑横排第一张。
+    val nextSectionFocus = featuredFirstFocus ?: albumFirstFocus
+    // 代表专辑按 ↑：参考 6→7 落歌曲排行第二行第一首（没有第二行时退回第一首）。
+    val featuredUpFocus = if (featuredRowVisible) songSecondFocus ?: songFirstFocus else null
+    // 专辑横排 item 在 LazyColumn 里的下标（有代表专辑时：标题0/排行1/代表头2/代表行3/专辑头4/专辑行5）。
+    val albumRowItemIndex = if (topAlbums.isNotEmpty()) 5 else 3
 
-    fun focusSongCard() {
-        // 从「代表专辑」往上回到歌曲排行时：滚回默认顶部（能看见歌手写真和大标题）。
+    fun focusSongCard(row: Int) {
+        // 2026-12-29 按参考 3/4/7：焦点在歌曲第一行 → 回页面顶部（滚动 0）；
+        // 焦点在第二行 → 页面上滚约 64px，露出「代表专辑」标题和卡片顶，背景仍清晰。
         backdropBlur.value = false
-        if (scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset == 0) return
+        val targetOffset = with(density) { if (row == 1) RANK_SECOND_ROW_FOCUS_SCROLL.roundToPx() else 0 }
+        if (scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset == targetOffset) return
         verticalScrollJob?.cancel()
         verticalScrollJob = scope.launch {
-            runCatching { scroll.animateScrollToItem(0) }
+            runCatching { scroll.animateScrollToItem(0, targetOffset) }
         }
     }
 
@@ -291,11 +330,31 @@ fun ArtistScreen(
                 if (abs(delta) > 0.5f) runCatching { scroll.animateScrollBy(delta) }
                 return@launch
             }
-            // 当前歌曲排行不在视口：直接动画到「排行 item 顶 = -第二行偏移」的最终锚点。
-            // 旧实现先 scrollToItem 跳到排行顶部（露出第一行和标签），再 animateScrollBy 142px
-            // 把第二行顶到 15px——用户看到的就是「先弹上去再弹回来」。
-            val anchorOffset = (rankSecondRowOffsetPx - rankAnchorY).roundToInt()
+            // 当前歌曲排行不在视口：直接动画到「第二行顶 = 15」的最终锚点。
+            // 排行 item 顶到第二行顶还要算分区标题 51 + 间距 1（旧实现用 142，少算标题 → 落 67px）。
+            val labelOffsetPx = with(density) { (SECTION_LABEL_HEIGHT + RANK_LABEL_SPACER).toPx() }
+            val anchorOffset = (labelOffsetPx + rankSecondRowOffsetPx - rankAnchorY).roundToInt()
             runCatching { scroll.animateScrollToItem(RANK_ITEM_INDEX, scrollOffset = anchorOffset) }
+        }
+    }
+
+    /**
+     * 2026-12-29 参考 9 号：专辑卡聚焦时把整行滚到视口 320（专辑标题字形顶 ≈279、聚焦封面顶 ≈320）。
+     * 默认 bringIntoView 只把卡片带到视口底部（旧实现约 640），标题 / 年份会被裁掉。
+     */
+    fun focusAlbumCard() {
+        backdropBlur.value = true
+        // 从专辑详情返回时由 restore 精确还原三个滚动位置，这里不要抢滚动。
+        if (suppressAlbumRowScroll) return
+        verticalScrollJob?.cancel()
+        verticalScrollJob = scope.launch {
+            val targetY = with(density) { ALBUM_CARD_FOCUS_ANCHOR.roundToPx() }
+            if (scroll.layoutInfo.visibleItemsInfo.none { it.key == "albums-row" }) {
+                runCatching { scroll.animateScrollToItem(albumRowItemIndex, 0) }
+            }
+            val placed = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "albums-row" }
+            val delta = (placed?.offset ?: 0) - targetY
+            if (abs(delta) > 0.5f) runCatching { scroll.animateScrollBy(delta.toFloat()) }
         }
     }
 
@@ -307,6 +366,11 @@ fun ArtistScreen(
                 with(density) { RANK_CARD_WIDTH.toPx() },       // 歌曲气泡宽度（LazyRow 横向）
                 with(density) { FEATURED_CARD_HEIGHT.toPx() },  // 代表专辑卡（LazyColumn 纵向）
                 with(density) { ALBUM_CARD_WIDTH.toPx() },      // 专辑卡宽度（LazyRow 横向，本页显式滚动）
+            ),
+            // 专辑卡焦点节点高度随标题行数约 417/426（离屏）——纵向也不让系统默认滚动，
+            // 由 focusAlbumCard 精确把整行锚到 y=320（参考 9 号）。
+            suppressedRangesPx = listOf(
+                with(density) { 380.dp.toPx()..560.dp.toPx() },
             ),
         )
     }
@@ -325,12 +389,13 @@ fun ArtistScreen(
                     Column {
                         Spacer(Modifier.height(572.dp))
                         Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 80.dp),
+                            Modifier.fillMaxWidth().height(ARTIST_TITLE_ROW_HEIGHT).padding(horizontal = 80.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             PlayCircle(
                                 size = HERO_CIRCLE_SIZE,
                                 focusRequester = playFocus,
+                                downFocus = songs.getOrNull(0)?.let { cardFocus[it.guid] },
                                 onFocused = { backdropBlur.value = false },
                             ) {
                                 recordPlayerReturn(null)
@@ -345,12 +410,19 @@ fun ArtistScreen(
                             )
                             Spacer(Modifier.weight(1f))
                             // 占位按钮：可聚焦（保留原有焦点导航），点击不做任何事。
-                            HeroCircleButton(onFocused = { backdropBlur.value = false }) { color ->
-                                FnIcons.Heart(24.dp, color, filled = false)
+                            // 收藏按参考用星形（2026-12-29）。
+                            HeroCircleButton(
+                                downFocus = songs.getOrNull(0)?.let { cardFocus[it.guid] },
+                                onFocused = { backdropBlur.value = false },
+                            ) { color ->
+                                FnIcons.Star(38.dp, color, filled = false)
                             }
                             Spacer(Modifier.width(22.dp))
-                            HeroCircleButton(onFocused = { backdropBlur.value = false }) { color ->
-                                FnIcons.More(24.dp, color)
+                            HeroCircleButton(
+                                downFocus = songs.getOrNull(0)?.let { cardFocus[it.guid] },
+                                onFocused = { backdropBlur.value = false },
+                            ) { color ->
+                                FnIcons.More(42.dp, color)
                             }
                         }
                         Spacer(Modifier.height(18.dp))
@@ -361,12 +433,15 @@ fun ArtistScreen(
                 item(key = "rank") {
                     Column(Modifier.fillMaxWidth()) {
                         Box(Modifier.padding(start = 80.dp)) { SectionLabel("歌曲排行") }
-                        Spacer(Modifier.height(5.dp))
+                        // 分区标题固定 51 行盒后，这里由 5 → 1，让第一行歌曲顶仍停在 759。
+                        Spacer(Modifier.height(RANK_LABEL_SPACER))
                         RankGrid(
                             songs = songs,
                             state = rankRowState,
                             focusFor = { guid -> cardFocus[guid] },
-                            onFocused = { focusSongCard() },
+                            firstRowUpFocus = playFocus,
+                            secondRowFocus = nextSectionFocus,
+                            onFocused = { row -> focusSongCard(row) },
                             onPlayAll = { index ->
                                 val track = songs.getOrNull(index)
                                 if (track != null) recordPlayerReturn(track.guid)
@@ -384,14 +459,17 @@ fun ArtistScreen(
                     item(key = "featured-header") {
                         Spacer(Modifier.height(55.dp))
                         Box(Modifier.padding(start = 80.dp)) { SectionLabel("代表专辑") }
-                        Spacer(Modifier.height(15.dp))
+                        // 2026-12-29：参考锚点页卡片顶 238、标签字形 196..224；标题行盒固定 51 后
+                        // 这里间距 15 → 0，卡片顶与参考一致（同时让 4 号页滚动 64 时露出卡片顶）。
+                        Spacer(Modifier.height(0.dp))
                     }
                     item(key = "featured-row") {
                         Row(
                             // padding 必须放在 horizontalScroll 外层：放进可滚动内容里的话，
                             // 焦点回到最左卡时 bringIntoView 会把这个 60px 左内边距一起滚出视口
                             // （真机表现为「代表专辑」整排贴到屏幕左边界）。
-                            Modifier.fillMaxWidth().padding(start = 60.dp).horizontalScroll(featuredScroll),
+                            // 2026-12-29：左右各 60；右卡聚焦时不再贴到 1920。
+                            Modifier.fillMaxWidth().padding(horizontal = 60.dp).horizontalScroll(featuredScroll),
                             horizontalArrangement = Arrangement.spacedBy(20.dp),
                         ) {
                             topAlbums.forEachIndexed { index, album ->
@@ -404,6 +482,10 @@ fun ArtistScreen(
                                     },
                                     onFocused = { focusFeaturedCard() },
                                     focusRequester = featuredFocus[album.guid],
+                                    upFocus = featuredUpFocus,
+                                    downFocus = albumFirstFocus,
+                                    leftFocus = topAlbums.getOrNull(index - 1)?.let { featuredFocus[it.guid] },
+                                    rightFocus = topAlbums.getOrNull(index + 1)?.let { featuredFocus[it.guid] },
                                 )
                             }
                         }
@@ -414,21 +496,27 @@ fun ArtistScreen(
                 item(key = "albums-header") {
                     Spacer(Modifier.height(50.dp))
                     Box(Modifier.padding(start = 80.dp)) { SectionLabel("专辑") }
-                    Spacer(Modifier.height(20.dp))
+                    // 未聚焦时横排上内边距 2，聚焦后 24（由 AlbumLazyRow 内部切换），间距改为 0。
+                    Spacer(Modifier.height(0.dp))
                 }
                 item(key = "albums-row") {
-                    AlbumLazyRow(
-                        albums = albumsByReleaseYear(albums),
-                        state = albumRowState,
-                        onOpen = {
-                            recordAlbumReturn(it, ArtistAlbumEntry.Row)
-                            onOpenAlbum(it)
-                        },
-                        focusFor = { guid -> albumRowFocus[guid] },
-                        suppressAutoScroll = { suppressAlbumRowScroll },
-                        onFocused = { backdropBlur.value = true },
-                    )
-                    Spacer(Modifier.height(100.dp))
+                    Box(Modifier.fillMaxWidth().onFocusChanged { albumRowFocused = it.hasFocus }) {
+                        AlbumLazyRow(
+                            albums = sortedAlbums,
+                            state = albumRowState,
+                            rowFocused = albumRowFocused,
+                            onOpen = {
+                                recordAlbumReturn(it, ArtistAlbumEntry.Row)
+                                onOpenAlbum(it)
+                            },
+                            focusFor = { guid -> albumRowFocus[guid] },
+                            suppressAutoScroll = { suppressAlbumRowScroll },
+                            onFocused = { focusAlbumCard() },
+                        )
+                    }
+                    // 2026-12-29：参考 9 号页把专辑行滚到视口 320（下方由「音乐视频」行提供余量）；
+                    // 本 App 按用户要求不做音乐视频，这里用底部留白提供同样的可滚动余量。
+                    Spacer(Modifier.height(300.dp))
                 }
             }
         }
@@ -441,7 +529,9 @@ private fun RankGrid(
     songs: List<Track>,
     state: LazyListState,
     focusFor: (String) -> FocusRequester?,
-    onFocused: () -> Unit,
+    firstRowUpFocus: FocusRequester? = null,
+    secondRowFocus: FocusRequester? = null,
+    onFocused: (Int) -> Unit,
     onPlayAll: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -492,14 +582,26 @@ private fun RankGrid(
                         // 用户确认：焦点按上下键应在「同一列」上下两首之间切换。
                         val top = pair.getOrNull(0)
                         val bottom = pair.getOrNull(1)
+                        val isBottom = track === bottom
                         SongRankCard(
                             track = track,
                             modifier = Modifier.width(RANK_CARD_WIDTH),
                             focusRequester = focusFor(track.guid),
-                            upFocus = if (track === bottom && top != null) focusFor(top.guid) else null,
-                            downFocus = if (track === top && bottom != null) focusFor(bottom.guid) else null,
+                            // 2026-12-29 参考 1→9：第一行 ↑ → 顶部播放圆钮、↓ → 同列第二行；
+                            // 第二行 ↓ → 下一段（代表专辑第一张 / 无则专辑横排第一张），
+                            // 第二行第一首 ↑ → 代表专辑第一张（参考 7→8）、其余列 ↑ → 同列第一行。
+                            upFocus = if (isBottom) {
+                                if (columnIndex == 0) secondRowFocus else top?.let { focusFor(it.guid) }
+                            } else {
+                                firstRowUpFocus
+                            },
+                            downFocus = if (isBottom) {
+                                secondRowFocus
+                            } else {
+                                bottom?.let { focusFor(it.guid) } ?: secondRowFocus
+                            },
                             onFocused = {
-                                onFocused()
+                                onFocused(if (isBottom) 1 else 0)
                                 // 聚焦列完整可见时不滚；只在列被裁切 / 不在视口时补足。
                                 revealColumn(columnIndex)
                             },
@@ -521,6 +623,7 @@ private fun RankGrid(
 private fun AlbumLazyRow(
     albums: List<Album>,
     state: LazyListState,
+    rowFocused: Boolean = false,
     onOpen: (Album) -> Unit,
     focusFor: (String) -> FocusRequester? = { null },
     suppressAutoScroll: () -> Boolean = { false },
@@ -553,8 +656,15 @@ private fun AlbumLazyRow(
     LazyRow(
         Modifier.fillMaxWidth(),
         state = state,
-        // 预留聚焦放大 1.06× 的外扩（320×0.03 ≈ 10/边），放进 contentPadding 免得裁切
-        contentPadding = PaddingValues(start = 80.dp, end = 80.dp, top = 12.dp, bottom = 12.dp),
+        // 2026-12-29 聚焦放大 1.15×（320 → 368，上下各外扩 24）+ 文字下移 24：
+        // 未聚焦上内边距 2（与参考标签→封面间距一致）；聚焦后 24，容纳放大并让封面整体下移；
+        // 文字下移的 24 由卡片内底部留白承担，下内边距固定 12；横向仍保持左右 80。
+        contentPadding = PaddingValues(
+            start = 80.dp,
+            end = 80.dp,
+            top = if (rowFocused) 24.dp else 2.dp,
+            bottom = 12.dp,
+        ),
         horizontalArrangement = Arrangement.spacedBy(40.dp),
     ) {
         itemsIndexed(albums, key = { _, a -> a.guid }) { index, album ->
@@ -581,11 +691,17 @@ private fun AlbumCoverCard(
     onFocused: () -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
-    // 聚焦放大 1.06×：只改绘制、不改布局槽；横排 Row 的 padding 已预留左右余量，放大后不会被裁。
+    // 聚焦放大 1.15×：只改绘制、不改布局槽；横排 contentPadding 已预留余量，放大后不会被裁。
+    // 标题 / 年份不缩放，随封面底边一起下移 24（与资料库专辑 / 艺人网格、专辑页「更多作品」一致）。
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.06f else 1f,
+        targetValue = if (focused) 1.15f else 1f,
         animationSpec = androidx.compose.animation.core.tween(220),
         label = "artistAlbumScale",
+    )
+    val labelShift by animateDpAsState(
+        targetValue = if (focused) 24.dp else 0.dp,
+        animationSpec = androidx.compose.animation.core.tween(220),
+        label = "artistAlbumLabelShift",
     )
     Column(
         Modifier
@@ -601,45 +717,85 @@ private fun AlbumCoverCard(
             Modifier
                 .size(ALBUM_CARD_WIDTH)
                 .graphicsLayer { scaleX = scale; scaleY = scale }
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(Color(0xFF2C2C2E))
         ) {
             Cover(FnHttp.coverUrl(album.coverId, 320), Modifier.fillMaxSize(), targetPx = 320)
         }
-        Spacer(Modifier.height(14.dp))
-        StretchedText(
-            album.name,
-            style = TextStyle(fontFamily = SfProFontFamily, fontSize = 30.sp, color = if (focused) Color.White else Color(0xFFEDEDED)),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(2.dp))
-        StretchedText(album.year.orEmpty(), style = TextStyle(fontFamily = SfProFontFamily, fontSize = 28.sp, color = Color(0xFF8E8E90)), maxLines = 1)
+        // 参考封面底 → 标题字形顶约 9px；首行字形偏移约 9，故间距取 1。
+        Spacer(Modifier.height(1.dp))
+        Column(Modifier.graphicsLayer { translationY = labelShift.toPx() }) {
+            StretchedText(
+                album.name,
+                style = TextStyle(
+                    fontFamily = SfProFontFamily,
+                    fontSize = 30.sp,
+                    // 参考实测：聚焦 #E0E0E0；未聚焦标题核心约 #A0A0A0（当前 #EDEDED 过亮）。
+                    color = if (focused) Color(0xFFE0E0E0) else Color(0xFFA0A0A0),
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            StretchedText(
+                album.year.orEmpty(),
+                style = TextStyle(
+                    fontFamily = SfProFontFamily,
+                    fontSize = 28.sp,
+                    // 参考实测：聚焦年份约 #A0A0A0；未聚焦约 #7E7E80（当前 #8E8E90 略亮）。
+                    color = if (focused) Color(0xFFA0A0A0) else Color(0xFF7E7E80),
+                ),
+                maxLines = 1,
+            )
+        }
+        // 文字下移 24 是绘制层位移；在卡内补 24 底部留白，让焦点节点高度包含它，
+        // 真机默认 bringIntoView 才能把聚焦后下移的标题 / 年份一起滚进视口（参考 9 号）。
+        Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
 private fun SectionLabel(text: String) {
-    StretchedText(
-        text,
-        style = TextStyle(fontFamily = SfProFontFamily, fontSize = 32.sp, color = Color.White, fontWeight = FontWeight.Bold),
-    )
+    // 2026-12-29：分区标题行盒固定 51（此前依赖字体度量：离屏 47 / 真机 42，导致真机整体高 16px）。
+    Box(Modifier.height(SECTION_LABEL_HEIGHT)) {
+        StretchedText(
+            text,
+            // 真机实测：当前 51 行盒里字形顶比参考高约 4px；文字下移 4，盒高不变。
+            modifier = Modifier.padding(top = 4.dp),
+            style = TextStyle(
+                fontFamily = SfProFontFamily,
+                fontSize = 32.sp,
+                lineHeight = SECTION_LABEL_LINE_HEIGHT.sp,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+            ),
+        )
+    }
 }
 
 @Composable
 private fun PlayCircle(
     size: androidx.compose.ui.unit.Dp,
     focusRequester: FocusRequester? = null,
+    downFocus: FocusRequester? = null,
     onFocused: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    // 参考聚焦圆 74 / 未聚焦 68（≈1.088×）：只缩放绘制，68 的布局槽 / 间距 / 右边距不变。
+    val focusScale by animateFloatAsState(
+        targetValue = if (focused) HERO_FOCUS_SCALE else 1f,
+        animationSpec = androidx.compose.animation.core.tween(180),
+        label = "artistPlayCircleScale",
+    )
     Box(
         Modifier
             .size(size)
+            .graphicsLayer { scaleX = focusScale; scaleY = focusScale }
             .clip(CircleShape)
-            .background(if (focused) Color(0x66FFFFFF) else Color(0x40FFFFFF))
+            .background(if (focused) HERO_FOCUS_BG else HERO_PLAY_IDLE_BG)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .then(if (downFocus != null) Modifier.focusProperties { down = downFocus } else Modifier)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocused()
@@ -647,18 +803,29 @@ private fun PlayCircle(
             .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { onClick() },
         contentAlignment = Alignment.Center,
     ) {
-        FnIcons.Play(26.dp, Color.White)
+        FnIcons.Play(38.dp, if (focused) HERO_FOCUSED_ICON else HERO_IDLE_ICON)
     }
 }
 
 @Composable
-private fun HeroCircleButton(onFocused: () -> Unit = {}, content: @Composable (Color) -> Unit) {
+private fun HeroCircleButton(
+    downFocus: FocusRequester? = null,
+    onFocused: () -> Unit = {},
+    content: @Composable (Color) -> Unit,
+) {
     var focused by remember { mutableStateOf(false) }
+    val focusScale by animateFloatAsState(
+        targetValue = if (focused) HERO_FOCUS_SCALE else 1f,
+        animationSpec = androidx.compose.animation.core.tween(180),
+        label = "artistHeroCircleScale",
+    )
     Box(
         Modifier
             .size(HERO_CIRCLE_SIZE)
+            .graphicsLayer { scaleX = focusScale; scaleY = focusScale }
             .clip(CircleShape)
-            .background(if (focused) Color(0x66FFFFFF) else Color(0x33FFFFFF))
+            .background(if (focused) HERO_FOCUS_BG else HERO_BUTTON_IDLE_BG)
+            .then(if (downFocus != null) Modifier.focusProperties { down = downFocus } else Modifier)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocused()
@@ -666,7 +833,7 @@ private fun HeroCircleButton(onFocused: () -> Unit = {}, content: @Composable (C
             // 占位：与用户确认「点击完没有反应即可」。
             .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {},
         contentAlignment = Alignment.Center,
-    ) { content(Color.White) }
+    ) { content(if (focused) HERO_FOCUSED_ICON else HERO_IDLE_ICON) }
 }
 
 /** 歌曲卡（排行通用）：槽 560×112，聚焦时只缩放绘制到 610×122；聚焦白底深字。 */
@@ -690,8 +857,16 @@ private fun SongRankCard(
         modifier
             .height(RANK_CARD_HEIGHT)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (focused) Color(0xFFF5F5F5) else Color(0x33FFFFFF))
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (focused) SONG_FOCUS_BG else SONG_IDLE_FILL)
+            // 参考未聚焦气泡：白 6% 填充 + 全周 1px 白 14% 描边；聚焦浅胶囊无描边。
+            .then(
+                if (focused) {
+                    Modifier
+                } else {
+                    Modifier.border(1.dp, SONG_IDLE_BORDER, RoundedCornerShape(20.dp))
+                },
+            )
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .then(
                 if (upFocus != null || downFocus != null) {
@@ -713,14 +888,14 @@ private fun SongRankCard(
         Box(Modifier.size(RANK_CARD_HEIGHT).background(Color(0xFF2C2C2E))) {
             Cover(FnHttp.coverUrl(track.coverId, 200), Modifier.fillMaxSize(), targetPx = 160)
         }
-        Spacer(Modifier.width(24.dp))
+        Spacer(Modifier.width(18.dp))
         Column {
             StretchedText(
                 track.title,
                 style = TextStyle(
                     fontFamily = SfProFontFamily,
                     fontSize = 32.sp,
-                    color = if (focused) Color(0xFF111111) else Color(0xFFF2F2F2),
+                    color = if (focused) Color(0xFF000000) else Color(0xFFE0E0E0),
                     fontWeight = FontWeight.Medium,
                 ),
                 maxLines = 1,
@@ -729,7 +904,7 @@ private fun SongRankCard(
             Spacer(Modifier.height(6.dp))
             StretchedText(
                 listOfNotNull(track.album?.name, track.artistLine).joinToString(" · "),
-                style = TextStyle(fontFamily = SfProFontFamily, fontSize = 28.sp, color = if (focused) Color(0xFF5A5A5C) else Color(0xFFC9C9CB)),
+                style = TextStyle(fontFamily = SfProFontFamily, fontSize = 28.sp, color = if (focused) Color(0xFF5A5A5C) else Color(0xFFA4A4A4)),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -748,15 +923,32 @@ private fun FeaturedAlbumCard(
     onOpen: (Album) -> Unit,
     onFocused: () -> Unit = {},
     focusRequester: FocusRequester? = null,
+    upFocus: FocusRequester? = null,
+    downFocus: FocusRequester? = null,
+    leftFocus: FocusRequester? = null,
+    rightFocus: FocusRequester? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
     Row(
         Modifier
             .width(1210.dp)
             .height(FEATURED_CARD_HEIGHT)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (focused) Color(0xFFF2F2F2) else Color(0xFFE4E4E6))
+            .clip(RoundedCornerShape(22.dp))
+            // 参考：聚焦卡面板 #E0E0E0；未聚焦卡是白色 13% 半透明面板（实测随背景 100→82）+ 浅色字。
+            .background(if (focused) FEATURED_FOCUS_BG else FEATURED_IDLE_PANEL)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .then(
+                if (upFocus != null || downFocus != null || leftFocus != null || rightFocus != null) {
+                    Modifier.focusProperties {
+                        if (upFocus != null) up = upFocus
+                        if (downFocus != null) down = downFocus
+                        if (leftFocus != null) left = leftFocus
+                        if (rightFocus != null) right = rightFocus
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocused()
@@ -766,20 +958,39 @@ private fun FeaturedAlbumCard(
         Box(Modifier.width(605.dp).height(FEATURED_CARD_HEIGHT).background(Color(0xFF2C2C2E))) {
             Cover(FnHttp.coverUrl(album.coverId, 640), Modifier.fillMaxSize(), targetPx = 640)
         }
-        Column(Modifier.padding(start = 40.dp, top = 195.dp, end = 40.dp)) {
+        // 2026-12-29：参考面板文字左内边距 ≈19（面板 660 / 标题 679）；40 → 20。
+        // 参考文字：标题 32sp / 年份 30sp / 正文 28sp 行距 38；标题字形顶 = 卡顶 + 约 213。
+        Column(Modifier.padding(start = 20.dp, top = 206.dp, end = 20.dp)) {
             StretchedText(
                 album.name,
-                style = TextStyle(fontFamily = SfProFontFamily, fontSize = 40.sp, color = Color(0xFF1A1A1A), fontWeight = FontWeight.Medium),
+                style = TextStyle(
+                    fontFamily = SfProFontFamily,
+                    fontSize = 32.sp,
+                    color = if (focused) Color(0xFF000000) else FEATURED_IDLE_TITLE,
+                    fontWeight = FontWeight.Medium,
+                ),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(10.dp))
-            StretchedText(album.year.orEmpty(), style = TextStyle(fontFamily = SfProFontFamily, fontSize = 32.sp, color = Color(0xFF6B6B6D)))
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(0.dp))
+            StretchedText(
+                album.year.orEmpty(),
+                style = TextStyle(
+                    fontFamily = SfProFontFamily,
+                    fontSize = 30.sp,
+                    color = if (focused) Color(0xFF848484) else FEATURED_IDLE_TEXT,
+                ),
+            )
+            Spacer(Modifier.height(3.dp))
             StretchedText(
                 // Apple Music 编辑手记正文（换行分段按原样渲染）；没有介绍时退回占位文案。
                 intro?.takeIf { it.isNotBlank() } ?: albumBlurb(album),
-                style = TextStyle(fontFamily = SfProFontFamily, fontSize = 28.sp, lineHeight = 40.sp, color = Color(0xFF6B6B6D)),
+                style = TextStyle(
+                    fontFamily = SfProFontFamily,
+                    fontSize = 28.sp,
+                    lineHeight = 38.sp,
+                    color = if (focused) Color(0xFF848484) else FEATURED_IDLE_TEXT,
+                ),
                 // 固定 3 行截断，与 Apple Music 卡片一致。
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
@@ -827,6 +1038,43 @@ private const val RANK_FOCUS_SCALE = 610f / 560f
 
 /** 浏览器/预览标题行圆钮统一 68px。 */
 private val HERO_CIRCLE_SIZE = 68.dp
+
+/** 2026-12-29（1.7）：标题行固定 112px（此前依赖 76sp 艺人名字体度量，真机 100 / 离屏 112）。 */
+private val ARTIST_TITLE_ROW_HEIGHT = 112.dp
+
+/** 2026-12-29（1.7）：分区标题固定 51px 行盒（此前真机 42 / 离屏 47，真机整体高 16px）。 */
+private val SECTION_LABEL_HEIGHT = 51.dp
+private const val SECTION_LABEL_LINE_HEIGHT = 51
+
+/** 2026-12-29（1.5）：焦点落在歌曲排行第二行时页面整体上滚量（参考 4/7 号约 64px）。 */
+private val RANK_SECOND_ROW_FOCUS_SCROLL = 64.dp
+
+/** 歌曲排行分区标题与 LazyRow 之间的间距（标题行盒 51 + 1，再加上 5+112+40 才是第二行顶）。 */
+private val RANK_LABEL_SPACER = 1.dp
+
+/** 2026-12-29：专辑卡聚焦时整行滚动锚点（参考 9 号：专辑标题字形顶 279、聚焦封面顶 320）。 */
+private val ALBUM_CARD_FOCUS_ANCHOR = 320.dp
+
+/** 2026-12-29（1.1）：顶部圆钮焦点反白；参考聚焦圆底 #E0E0E0 + 黑图标、未聚焦白 23% / 7% + #E0E0E0 图标。 */
+private val HERO_FOCUS_BG = Color(0xFFE0E0E0)
+private val HERO_PLAY_IDLE_BG = Color(0x3CFFFFFF)
+private val HERO_BUTTON_IDLE_BG = Color(0x12FFFFFF)
+private val HERO_FOCUSED_ICON = Color(0xFF000000)
+private val HERO_IDLE_ICON = Color(0xFFE0E0E0)
+
+/** 参考聚焦圆 74 / 未聚焦 68（≈1.088×）。 */
+private const val HERO_FOCUS_SCALE = 1.088f
+
+/** 2026-12-29（1.8）：歌曲聚焦白胶囊统一到参考 #E0E0E0；未聚焦白 6% + 1px 白 14% 描边。 */
+private val SONG_FOCUS_BG = Color(0xFFE0E0E0)
+private val SONG_IDLE_FILL = Color(0x0FFFFFFF)
+private val SONG_IDLE_BORDER = Color(0x24FFFFFF)
+
+/** 2026-12-29（1.2）：代表专辑聚焦面板 #E0E0E0；未聚焦 = 白 13% 半透明面板 + 浅色字。 */
+private val FEATURED_FOCUS_BG = Color(0xFFE0E0E0)
+private val FEATURED_IDLE_PANEL = Color(0x21FFFFFF)
+private val FEATURED_IDLE_TITLE = Color(0xFFA5A6A6)
+private val FEATURED_IDLE_TEXT = Color(0xFF8E8E8E)
 
 /** 代表专辑大卡高度（不随这次改版变化，仅给焦点滚动 spec 识别用）。 */
 private val FEATURED_CARD_HEIGHT = 600.dp
@@ -1089,18 +1337,19 @@ internal fun artistRevealDelta(
 
 /**
  * 歌手页专用 bringIntoView 策略：
- * - 歌曲气泡（112 高 / 560 宽）、三个圆钮（68）、代表专辑大卡（600 高）不再让系统自动滚动，
- *   分别由本页显式控制（歌曲滚回默认顶部 / 聚焦歌曲列 / 代表专辑锚点）；横向 LazyRow 由
- *   RankGrid 自己按列滚。
- * - 其它（底部「专辑」横排）沿用系统默认行为，保持原来的焦点滚动。
+ * - 歌曲气泡（112 高 / 560 宽）、三个圆钮（68）、代表专辑大卡（600 高）、专辑卡（节点高
+ *   约 380..560，含聚焦文字下移留白）不再让系统自动滚动，分别由本页显式控制
+ *   （歌曲 0 / 64 滚动、代表专辑 / 专辑锚点）；横向 LazyRow 由 RankGrid / AlbumLazyRow 自己滚。
  * size 参数是聚焦节点在该滚动轴上的尺寸（dp=px，这里按密度换算），所以按尺寸识别即可。
  */
 private class ArtistFocusScrollSpec(
     private val suppressedSizesPx: Set<Float>,
+    private val suppressedRangesPx: List<ClosedFloatingPointRange<Float>> = emptyList(),
 ) : BringIntoViewSpec {
     private val fallback: BringIntoViewSpec = object : BringIntoViewSpec {}
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         if (suppressedSizesPx.any { abs(it - size) <= 2f }) return 0f
+        if (suppressedRangesPx.any { size in it }) return 0f
         return fallback.calculateScrollDistance(offset, size, containerSize)
     }
 }

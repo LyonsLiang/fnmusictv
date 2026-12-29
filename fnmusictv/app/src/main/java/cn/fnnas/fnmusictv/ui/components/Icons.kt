@@ -9,6 +9,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -383,6 +384,42 @@ object FnIcons {
                 close()
             }
             drawPath(p, color)
+        }
+    }
+
+    /**
+     * 收藏星形（歌手页标题行 / 参考 Xbox Apple Music）。
+     *
+     * 可见字形按参考实测：未聚焦星约 36×34（画布 38dp，含描边），正五角星（rx=ry=0.47s）、
+     * 内径 0.47 倍；未填充为描边（参考未聚焦星是空心轮廓），聚焦时随圆钮整体放大。
+     */
+    @Composable
+    fun Star(size: Dp, color: Color, filled: Boolean = false) {
+        Canvas(Modifier.size(size)) {
+            val s = this.size.minDimension
+            val cx = s * 0.5f
+            val cy = s * 0.545f
+            val rx = s * 0.47f
+            val ry = s * 0.47f
+            val p = Path().apply {
+                for (i in 0 until 10) {
+                    val a = Math.toRadians((-90 + i * 36).toDouble())
+                    val k = if (i % 2 == 0) 1f else 0.47f
+                    val x = cx + (rx * k * kotlin.math.cos(a)).toFloat()
+                    val y = cy + (ry * k * kotlin.math.sin(a)).toFloat()
+                    if (i == 0) moveTo(x, y) else lineTo(x, y)
+                }
+                close()
+            }
+            if (filled) {
+                drawPath(p, color)
+            } else {
+                drawPath(
+                    p,
+                    color,
+                    style = Stroke(width = s * 0.065f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+            }
         }
     }
 }

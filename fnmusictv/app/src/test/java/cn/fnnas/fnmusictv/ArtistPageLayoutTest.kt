@@ -341,7 +341,10 @@ class ArtistPageLayoutTest {
         // 专辑横排仍保留（底部「专辑」区块），能看到专辑卡。
         val albumCards = clickables().filter { it.size.width == 320 && it.size.height >= 320 }
         assertTrue("底部「专辑」横排应有 320 宽专辑卡（实际 ${albumCards.size}）", albumCards.isNotEmpty())
-        log("bottom album row: ${albumCards.size} 张 320 宽专辑卡可见")
+        log(
+            "bottom album row: ${albumCards.size} 张 320 宽专辑卡可见; " +
+                "card sizes=${albumCards.map { "${it.size.width}x${it.size.height}" }.distinct()}",
+        )
 
         outDir.mkdirs()
         File(outDir, "new-artist-metrics.txt").writeText(metrics.toString(), Charsets.UTF_8)
