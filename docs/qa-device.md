@@ -2,9 +2,9 @@
 
 > **当前状态（最近更新 2026-12-29）**
 > - **版本 / 正式包**：0.1.2 / ui80；`dist/飞牛音乐-fnmusictv-0.1.2-release.apk`（SHA-256 `e3bd0ba8…f41926`）。**未发新版**，正式包仍是 0.1.2 / ui80。
-> - **最新测试 APK**：`_work/apk/fnmusictv-0.1.2-artist-gaps-2026-12-29.apk`（release / 0.1.2 / versionCode 3，24,468,883 bytes，SHA-256 `36a3d305…b0f44a5`），含 `de5169b` 歌手页参考差异修复 + 2026-12-29 全部已提交改动；已装电视并 AOT（`status=speed`）。上一版 `fnmusictv-0.1.2-artist-fade-2026-12-29.apk`（`b472730f…326b21`）仅含背景过渡修复与三组代码，已被本包取代。
+> - **最新测试 APK**：`_work/apk/fnmusictv-0.1.2-artist-gaps-2026-12-29.apk`（release / 0.1.2 / versionCode 3，24,468,883 bytes，SHA-256 `7779b922…4ef71e`），含 `de5169b` 歌手页参考差异修复 + `bb4ded2` 陶喆同名专辑显示名映射 + 2026-12-29 全部已提交改动；已装电视并 AOT（`status=speed`）。上一版 `fnmusictv-0.1.2-artist-fade-2026-12-29.apk`（`b472730f…326b21`）仅含背景过渡修复与三组代码，已被本包取代。
 > - **已提交（2026-12-28，本地 main，未 push）**：`a3f87f3` 专辑过渡页 / 详情页取色改为色相簇并保留色相（44.52）；`b0fb185` / `b6bbbe5` 播放页暂停时底部控制条常显（44.53）；`68a7d4f` / `f1d1484` / `2b11fda` / `cdf2854` 歌手页默认版式重做 + 边界 / 背景 / 回弹修复（44.54）。
-> - **已提交（2026-12-29，本地 main，未 push）**：vsync `9586709`（44.47）、ui81 队列 `bd5963e`（44.48）、ui82 在线歌词 `9588a70`（44.49）；44.55 的真机复测即基于含这三组改动的测试包。**`de5169b`**（44.57）歌手页 1→9 参考差异收口（`ArtistScreen.kt` / `Icons.kt` / `ArtistPageLayoutTest.kt`）。
+> - **已提交（2026-12-29，本地 main，未 push）**：vsync `9586709`（44.47）、ui81 队列 `bd5963e`（44.48）、ui82 在线歌词 `9588a70`（44.49）；44.55 的真机复测即基于含这三组改动的测试包。**`de5169b`**（44.57）歌手页 1→9 参考差异收口（`ArtistScreen.kt` / `Icons.kt` / `ArtistPageLayoutTest.kt`）；**`bb4ded2`**（44.57 补充）`David Tao` → `陶喆同名专辑` 客户端显示映射（`data/DisplayNames.kt` / `data/FnApi.kt` / 测试断言）。
 > - **全量单测**：**190 例 = 188 通过 + 2 跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`，真实 NAS 凭据未配）+ 0 失败 / 0 错误（2026-12-28 22:13，40 个测试类）。
 > - **记录范围**：阶段一～四十三 + 44.1～44.57；最新五条为 44.53（暂停时控制条常显）、44.54（歌手页版式重做 + 边界 / 背景 / 回弹修复）、44.55（2026-12-29 vsync / 队列 / 歌词真机复测）、44.56（2026-12-29 歌手页背景「模糊 → 清晰」过渡修复）、**44.57（2026-12-29 歌手页按参考 1→9 修复焦点态 / 焦点链 / 专辑锚点，附 21s 演示视频）**。
 >
@@ -2621,23 +2621,23 @@ adb -s 192.168.6.182:5555 shell "pidof com.miui.hybrid.tv; dumpsys window window
 - **1.5 歌曲第二行滚动**：`focusSongCard(row)` 第一行→0、第二行→**64**；`frames/04` 卡顶 **1070**（参考 1072），背景下半部仍清晰。
 - **1.6 焦点链**：2→3、4→5、6→7、7→8、8→9 全部真机按通；04/07 仅底部 10px（代表专辑行横向滚动位置）不同、05/08 逐像素一致，与参考 4/7、5/8 一致。2→3/4→5/8→9 的 requester 在当前可见时启用，避免 LazyRow 横向滚走后的 `FocusRequester is not initialized`。
 - **1.7 真机竖向节奏**：标题行固定 112（此前真机 100）、分区标题固定 51 行盒 + 文字 top 4；真机 歌曲排行字形顶 **712**、首行气泡顶 **759**、聚焦播放圆 74。
-- **1.8 细节**：歌曲气泡白 6% 填充 + 全周 1px 白 14% 描边、圆角 20、封面-文字间距 18、未聚焦字 `#E0E0E0` / `#A4A4A4`；聚焦浅底统一 `#E0E0E0`（歌曲胶囊 / 代表专辑 / 圆钮）；`David Tao` 标签未修（数据侧，见下）。
+- **1.8 细节**：歌曲气泡白 6% 填充 + 全周 1px 白 14% 描边、圆角 20、封面-文字间距 18、未聚焦字 `#E0E0E0` / `#A4A4A4`；聚焦浅底统一 `#E0E0E0`（歌曲胶囊 / 代表专辑 / 圆钮）；**`David Tao` 显示名已修**：`data/DisplayNames.kt` 在 `FnApi.parseAlbum` 映射为「陶喆同名专辑」（仅客户端显示，NAS 标签仍是 `David Tao`，未改歌库）；真机 `frames/01-default.png` 等显示「陶喆同名专辑 · 陶喆」；代码提交 `bb4ded2`。
 - **额外**：`focusFeaturedCard` fallback 偏移 142→**194**；`backdropBlur` 初值改 `albumReturnSnap != null`（播放返回第二行 64px 不再闪一帧模糊）；`focusAlbumCard()` 锚 y=**320** + 380..560 范围屏蔽专辑卡默认纵向 bringIntoView；专辑行底部 **300px** 留白提供锚点滚动余量（不做音乐视频行）；专辑返回还原时 `focusAlbumCard` 受 `suppressAlbumRowScroll` 守卫。
 
 **演示视频**：`_work/apk/verify-artist-gaps-2026-12-29/artist-page-1to9-demo-2026-12-29-30fps.mp4`
-- 1920×1080 / H.264 / 30fps / **21.0s** / 4.4MB；SHA-256 `a64770e9255abfb429abbec5260c82f523de6beb0c61144967f2638a428d66b8`；设备 `screenrecord` 1080p 20Mbps 录制后 ffmpeg 重编码（faststart，无音轨）。
+- 1920×1080 / H.264 / 30fps / **21.0s** / 4,214,292 bytes（4.1MB）；SHA-256 `a8e149aa547fb260d46d51e78d16de28e2555926fad0b16f90880ec983cf576f`；设备 `screenrecord` 1080p 20Mbps 录制后 ffmpeg 重编码（faststart，无音轨）；**显示名修正后已重录**（视频中歌曲副行为「陶喆同名专辑 · 陶喆」）。
 - 内容：1→9 完整路径，随后 9 →↑代表专辑 →↑歌曲第二行 →→第二列第二行 →↑第一行 →↑播放，展示返回默认页与背景淡回清晰。
 
 **单测 / 包 / 证据**
 - 全量 **190 例 = 188 通过 + 2 跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`），0 失败 / 0 错误；`ArtistPageLayoutTest` 5 例通过。
-- APK `_work/apk/fnmusictv-0.1.2-artist-gaps-2026-12-29.apk`，24,468,883 bytes，SHA-256 `36a3d305e996e33d6ff4fdf420d955ae5c84b64cce61f75b6ad1ed277b0f44a5`；已装电视 + AOT `status=speed`；媒体音量全程 0。
+- APK `_work/apk/fnmusictv-0.1.2-artist-gaps-2026-12-29.apk`，24,468,883 bytes，SHA-256 `7779b922b076b77105dca24bfce2efbedbeaa9836136d7b6b525ffa4764ef71e`；已装电视 + AOT `status=speed`；媒体音量全程 0。
 - 证据目录 `_work/apk/verify-artist-gaps-2026-12-29/`：`REPORT.md`、`frames/01..09`、`final-1to9-contact-sheet.png`、视频与 contact sheet；参考实测 / 重点路径设计 / 代码调研在 `_work/artist-gaps-2026-12-29/`（`ref-metrics.md`、`focus-path-design.md`、`code-reuse.md`）。
 
 **未改 / 已知偏差（详见 REPORT.md §3）**
 - 代表专辑卡仍是交接文档口径 **1210×600 / 间距 20 / 左边距 60**；参考实测为未聚焦 1160×580、聚焦 1210×605（1.043×）、间距 40、左 80。
 - 顶部右侧星/更多圆钮比播放圆钮高约 7px 的参考差异未改；三圆仍同一水平线（交接文档要求 / `ArtistPageLayoutTest` 锁 68 圆钮同 top）。
 - 未聚焦圆直径参考 66、当前 68（聚焦 74 已对齐）。
-- 歌曲副行 `David Tao` 未改；参考为「陶喆同名专辑」（需 NAS 标签或显示映射）。
+- ~~歌曲副行 `David Tao` 未改~~ 已用客户端显示映射修复（见 1.8，`bb4ded2`）；参考为「陶喆同名专辑」。**NAS 标签仍是 `David Tao`**。
 - 「音乐视频」行按用户要求不做；专辑卡聚焦锚点的滚动余量由 300px 底部留白提供，画面底部为空白。
 - **电视状态**：本轮结束已回到陶喆页顶部、焦点播放，`STREAM_MUSIC` 音量 0；`mWakefulness=Asleep`（POWER 关屏）；设备准备轮临时开启的 `stay_on_while_plugged_in` 已恢复为 0。
 
@@ -2766,5 +2766,5 @@ adb -s 192.168.6.182:5555 shell "pidof com.miui.hybrid.tv; dumpsys window window
 - 播放页暂停时控制条常显（44.53，`b0fb185` / `b6bbbe5`，2026-12-28）：暂停时控制条常显，恢复播放后 5s 自动收起，增益胶囊仍 3s；暂停按返回直接关闭播放页，播放中返回先收起控制条；`PlayerPauseChromeTest` 2 例；真机 `_work/apk/verify-pause/`（暂停 10s 控制条仍在、恢复 8s 后已收起、暂停返回回首页）。已本地提交、未 push。
 - 歌手页默认版式重做（44.54，`68a7d4f`～`cdf2854`，2026-12-28）：14 首 2 行横向歌曲排行、68px 圆钮、固定整屏写真 + 静态渐变压暗；焦点进入代表专辑及以下 220ms 交叉淡入预模糊（320px、两遍盒式模糊半径 8、RGB ×0.30）+ 压暗，回顶恢复清晰（背景过渡于 2026-12-29 44.56 改为焦点区间触发 + 600ms，本机约 300ms）；横向焦点滚动保持左右边距（80）；上翻代表专辑直接到最终锚点、无回弹；陶喆固定《黑色柳丁》《I'm O.K.》；`ArtistPageLayoutTest` 5 例；真机 `_work/apk/verify-artist/`、`_work/apk/verify-artist-bug/`；`f1d1484` 渐变跟随已被 `cdf2854` 取代；歌手页「最新发行」已移除。已本地提交、未 push。
 - vsync / 队列 / 歌词真机复测（44.55，2026-12-29，当时未提交）：测试包 `fnmusictv-0.1.2-artist-blur-2026-12-28.apk`（`2ebe976f…a8159a4`，AOT speed，媒体音量 0）；队列 PASS（慢速 59.9fps / jank 2/461 帧、快速 60.2 / 59.8fps、逐帧无重叠、两段式返回、队列选 IU 曲）；歌词 PASS（Vaundy 日文 + 中文译文、IU 韩文原文；SISTAR《바빠》本轮未复测）；vsync PASS（预热 10s 604 帧 / 60.1fps、jank 0；SurfaceFlinger 中位 16.648ms）；无 FATAL / ANR / Skipped frames；证据 `_work/apk/verify-uncommitted-2026-12-29/REPORT.md` + `queue-flow.mp4` / `player-playback-10s.mp4`。**三组代码已于 2026-12-29 补提交（`9586709` / `bd5963e` / `9588a70`）、正式包仍 0.1.2 / ui80**；既有观察：IU 长曲名在 `PlayerTitleRow.kt` 右侧被裁断 / 无省略号（不属本轮改动、未修）。
-- 歌手页按参考 1→9 收口（44.57，`de5169b`，2026-12-29 晚）：圆钮聚焦反白 / 星形 / 1.088×、气泡 6% + 14% 描边 / 圆角 20、代表专辑未聚焦 13% 面板 + 32/30/28·38 字号、专辑横排 1.15× + 文字下移 24 + 灰标题、右卡余量 60、第二行焦点滚 64、1→9 焦点链、标题行 112 / 分区标题 51 修复真机竖向 16px、专辑卡聚焦锚 y=320；单测 **190 例 = 188 通过 + 2 跳过**；测试包 `fnmusictv-0.1.2-artist-gaps-2026-12-29.apk`（`36a3d305…b0f44a5`）；演示视频 `artist-page-1to9-demo-2026-12-29-30fps.mp4`（21s，1080p30）。已知未改：代表专辑卡尺寸/间距、顶部右侧圆钮 7px、未聚焦圆 66、`David Tao` 标签、音乐视频行。
-- 当前状态汇总（2026-12-29 晚）：正式包 0.1.2 / ui80（`e3bd0ba8…f41926`）未发新版；最新测试包 `_work/apk/fnmusictv-0.1.2-artist-gaps-2026-12-29.apk`（`36a3d305…b0f44a5`）含 `de5169b` 歌手页参考差异修复 + `2e9821d` 背景过渡 + 2026-12-29 提交的 vsync/队列/歌词；全量单测 **190 例 = 188 通过 + 2 跳过**；QA 记录到 44.57；**未 push、未发新版**（既有正式版 0.1.2 / ui80 不变）。
+- 歌手页按参考 1→9 收口（44.57，`de5169b`，2026-12-29 晚）：圆钮聚焦反白 / 星形 / 1.088×、气泡 6% + 14% 描边 / 圆角 20、代表专辑未聚焦 13% 面板 + 32/30/28·38 字号、专辑横排 1.15× + 文字下移 24 + 灰标题、右卡余量 60、第二行焦点滚 64、1→9 焦点链、标题行 112 / 分区标题 51 修复真机竖向 16px、专辑卡聚焦锚 y=320；单测 **190 例 = 188 通过 + 2 跳过**；测试包 `fnmusictv-0.1.2-artist-gaps-2026-12-29.apk`（`7779b922…4ef71e`）；演示视频 `artist-page-1to9-demo-2026-12-29-30fps.mp4`（21s，1080p30）。已含 `David Tao` → `陶喆同名专辑` 显示映射（`bb4ded2`）。已知未改：代表专辑卡尺寸/间距、顶部右侧圆钮 7px、未聚焦圆 66、音乐视频行。
+- 当前状态汇总（2026-12-29 晚）：正式包 0.1.2 / ui80（`e3bd0ba8…f41926`）未发新版；最新测试包 `_work/apk/fnmusictv-0.1.2-artist-gaps-2026-12-29.apk`（`7779b922…4ef71e`）含 `de5169b` 歌手页参考差异修复 + `bb4ded2` 显示名映射 + `2e9821d` 背景过渡 + 2026-12-29 提交的 vsync/队列/歌词；全量单测 **190 例 = 188 通过 + 2 跳过**；QA 记录到 44.57；**未 push、未发新版**（既有正式版 0.1.2 / ui80 不变）。
