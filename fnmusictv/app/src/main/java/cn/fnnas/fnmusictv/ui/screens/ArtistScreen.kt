@@ -394,9 +394,8 @@ fun ArtistScreen(
         backdropBlur.value = true
         // 从专辑详情返回时由 restore 精确还原三个滚动位置，这里不要抢滚动。
         if (suppressAlbumRowScroll) return
-        // 参考 9 号：焦点进专辑行时，上方代表专辑行停在右对齐（左卡 −520..640、右卡 680..1840）；
-        // 8→9 由左对齐（0）滑到行尾（600）。从右卡（6）下来本来就在行尾，无额外位移。
-        if (topAlbums.isNotEmpty()) revealFeaturedCard(topAlbums.lastIndex)
+        // 2026-12-29 用户反馈：进入专辑行不改变代表行横向位置。
+        // 默认 ↓ 路径（5→9）第一张保持 80..1240 完整可见；从右卡（6）下来保持其当前位置（600）。
         verticalScrollJob?.cancel()
         verticalScrollJob = scope.launch {
             val targetY = with(density) { ALBUM_CARD_FOCUS_ANCHOR.roundToPx() }
