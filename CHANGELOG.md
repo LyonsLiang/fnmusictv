@@ -1,10 +1,21 @@
 # 变更记录
 
+## [未发布] — 2026-12-29 · 歌手页进入专辑行不再强制代表行右对齐（`9ee4158`，44.60）
+
+- **问题**：用户反馈默认顶部连续按 ↓ 到专辑行第一张（09）时，代表专辑第一张被错误左移；此前 05 代表行在左对齐，到 09 被整行从 scroll 0 滚到 600。
+- **根因**：`ArtistScreen.kt` 的 `focusAlbumCard()` 无条件调用 `revealFeaturedCard(topAlbums.lastIndex)`（44.58 / `426f43d` 为对齐参考图 9 右对齐加入），不区分当前在左卡还是右卡，默认 ↓ 路径也会触发。
+- **修法**（`ArtistScreen.kt`，提交 `9ee4158`，2 insertions / 3 deletions）：按用户确认的 Option A 删除该调用——**进入专辑行不改变代表行横向位置**。默认 ↓×4 的 09 左对齐（左卡 80..1240、右卡可见 1280..1920）；1→9 的 8→9 也左对齐；6→↓（右卡直接下到专辑行）保持右对齐（左卡 −520..640 / 右卡 680..1840，边缘 60/640/680/1260/1840）。**参考图 9 旧图为右对齐，用户已确认是截图错误**，09 本来就应左对齐；9→↑→8→第一行第一首→播放、专辑详情返回 09 均不回归。
+- **测量口径**：`measure.py` 09 默认期望改为 `left`（边缘 80/660/1240/1280/1860）；新增 `--expect-09-align right` 专用于参考图自洽验证（参考图 9 仍是右对齐）。新日志 `verify/logs/measure-reference-jpg-validation-fix.txt` 为 109/109 + 20/20；旧帧（`verify/logs/frames-prev-20261229-163724/`）用 right 复测也 109/109 + 20/20，日志 `verify/logs/measure-prev-20261229-163724.txt`；新日志在 `verify/logs/measure.txt`（旧 `measure.txt` 已被新结果覆盖，旧帧与右对齐复测日志保留）。
+- **验证**：新 9 帧硬门禁 109/109 + 参考项 20/20；默认 ↓×4 的 09 截图与 `verify/frames/09-down-album.png` 逐字节一致；6→↓ 用 `--expect-09-align right` 19/19；9→↑→8→row1→play 三张截图分别与 frames/08、03、01 逐字节一致；专辑详情打开再返回 09 逐字节一致；05/08 相同；04/07 不变；全量单测 **190 例 = 188 通过 + 2 跳过**。
+- **产物**：APK `_work/apk/fnmusictv-0.1.2-artist-featured-shift-fix-2026-12-29.apk`（24,485,267 bytes，SHA-256 `e0842ebab2cee45c2068f288db7344e1b1a5625833a7fb31bbc61465eba1f893`，release / 0.1.2 / versionCode 3；已装电视 + AOT speed，设备内 `base.apk` SHA 一致）；电视已收尾（音量 0、`stay_on_while_plugged_in=0`、关屏 Asleep）。
+- **证据 / 录屏**：`_work/artist-featured-scale-2026-12-29/verify/` 下新 `frames/01..09`（09 左对齐）、`final-contact-sheet.png`（SHA-256 `a17808deace06293fca63d445a4d47fcb3a8b75a6ce0a0575b4c5aceb5c97330`）、`zoom-transition.mp4`（9.705s，宽度 1164→1178→1196→1210）、`zoom-contact-sheet.png`（SHA-256 `edf59bbc8c0f0a22eecd30470316542e60198cfa5ad89fcddbf09d43b1b68211`）、`zoom-widths.txt`、`artist-page-down-up-fix-2026-12-29-30fps.mp4`（12.80s / 1080p30 / 384 帧 / 2,688,116 bytes，SHA-256 `a2c668160b9282983d8b02a9e77976a62a6dfc0aa7d975d7d9fb4e0755fa3700`）、`down-up-fix-contact-labeled.png`（SHA-256 `d2516069bcf103d890dc7e0c86b79720c7e2044ce071b5039e909125eb3288c2`）、`fix-final-tv.png`。旧 14.63s 上下录屏保留；旧证据备份在 `verify/logs/prev-20261229-163724/`、`verify/logs/frames-prev-20261229-163724/`。
+- **状态**：本地提交 `9ee4158`，**未 push、未发版**；正式包仍 0.1.2 / ui80；qa-device 44.60、design-spec v31 / §6、交接 `handoff-session-artist-featured-shift-fix-2026-12-29.md`。未改：顶部右侧圆钮高约 7px、未聚焦圆 68 vs 66、音乐视频行不做、NAS `David Tao` 标签（客户端显示名映射已有）。
+
 ## [未发布] — 2026-12-29 · 歌手页「下到底部再上去」返回路径修复（`f4c75a1`，44.59，附上下录屏）
 
 - **问题**：用户要求录「艺人页从顶部到底部，再上去」；预演旧包发现从底部按 ↑ 为 **9→8→7→8→7→8…**（代表专辑左卡 ↔ 歌曲排行第二行第一首循环），回不到顶部。
 - **根因**：参考 1→9 只定义了 7→8（第二行第一首 ↑ → 代表专辑左卡），未定义左卡 ↑；旧实现左右卡 ↑ 都落第二行第一首，而第二行第一列 ↑ 又回代表专辑第一张 → 7↔8 循环。
-- **修法**（`ArtistScreen.kt`）：新增 `featuredLeftUpFocus`；代表专辑左卡 ↑ → **第一行第一首**，右卡仍 ↑ → 第二行第一首（参考 6→7）；1→9 的 6→7 / 7→8 / 8→9 不变；底部 ↑ 路径 = **9→8→第一行第一首→播放**。布局 / 几何未变，44.58 的 9 帧与 `measure.py`（109/109 + 20/20）继续有效。
+- **修法**（`ArtistScreen.kt`）：新增 `featuredLeftUpFocus`；代表专辑左卡 ↑ → **第一行第一首**，右卡仍 ↑ → 第二行第一首（参考 6→7）；1→9 的 6→7 / 7→8 / 8→9 不变；底部 ↑ 路径 = **9→8→第一行第一首→播放**。布局 / 几何未变，44.58 的 9 帧与 `measure.py`（109/109 + 20/20）继续有效（**44.60 已更新 09 口径与证据帧，见顶部条目**）。
 - **验证**：全量单测 **190 例 = 188 通过 + 2 跳过**；新包 `_work/apk/fnmusictv-0.1.2-artist-up-path-2026-12-29.apk`（24,485,267 bytes，SHA-256 `6af9c83418abf3993f0f96c5fd7533245f446e69ed48ad65be873af8a196633e`，release / 0.1.2 / vc3；已装电视 + AOT speed，设备内 base.apk SHA 一致）；旧包连续 ↑ 对照 8/7/8/7/8/7 → 新包 9→8→row1→play；1→9 回归 5→6→7→8→9 全通。
 - **录屏**：`_work/artist-featured-scale-2026-12-29/verify/artist-page-down-up-2026-12-29-30fps.mp4`（1920×1080 / 30fps / **14.63s** / 2,492,446 bytes，SHA-256 `bc7a21ba36cee561b2e1682076f646c9c2d50a9526fa4fdcc08f8496689b0999`）：顶部 → 行1 → 行2 → 代表专辑左卡 → 专辑行（底）→ 代表专辑左卡 → 第一行第一首 → 播放 → 收藏 → 播放；联系表 `down-up-contact-labeled.png`；报告 `verify/REPORT-up-path.md`。
 - **状态**：本地提交 `f4c75a1`，**未 push、未发版**；正式包仍 0.1.2 / ui80；qa-device 44.59、design-spec v30 / §6。仍未改：顶部右侧圆钮 7px、未聚焦圆 66、音乐视频行、NAS `David Tao` 标签。
@@ -14,7 +25,7 @@
 - **问题**：用户反馈「现在代表专辑没有放大效果」——旧实现聚焦/未聚焦都是 1210×600，仅面板颜色变化；参考 5/6 号实测未聚焦 **1160×580**、聚焦 **1210×605**（1.043×，绕中心），间距 40、行边距 80（聚焦左卡 55..1265、右卡 655..1865）。
 - **修法**（`ArtistScreen.kt` / `ArtistPageLayoutTest.kt`）：
   - 代表专辑基础卡改 **1160×580**（封面 580 + 面板），聚焦 `graphicsLayer` 绕中心 **1.043×**（220ms，布局槽不变）→ 1210×605；行高 606（13+580+13）给缩放上下各外扩 12.5 留裁切余量；行边距 **80**、间距 **40**，80 边距放进 `horizontalScroll` 内容（滚动容器全屏 1920，修正旧版 padding 在外把容器裁在 60..1860）。
-  - 横向显式滚动 `revealFeaturedCard(index)`（左卡 0 / 右卡 600）；`focusAlbumCard` 同时把代表行滚到右对齐（8→9 由 0 滑到 600）→ 04 左对齐、07 右对齐、09 右对齐。
+  - 横向显式滚动 `revealFeaturedCard(index)`（左卡 0 / 右卡 600）；`focusAlbumCard` 同时把代表行滚到右对齐（8→9 由 0 滑到 600）→ 04 左对齐、07 右对齐、09 右对齐（**44.60 已改为：进入专辑行不改变代表行横向位置，默认 ↓ / 8→9 保持左对齐，6→↓ 保持右对齐；参考图 9 为右对齐但用户已确认是截图错误**）。
   - 纵向：`rankAnchorY` 15→26、`RANK_LABEL_SPACER` 1→2、featured header Spacer 55→43、`focusFeaturedCard` fallback 194→184；行2 顶 26、代表专辑标题 196..224、卡顶 250/1072、专辑行锚 320（底部留白 300→340）；焦点在代表专辑时专辑区视觉下移 18px（5/6/8 专辑字形 895..923；9 号页位移 0）。
   - 卡内文字：top padding 206→198、start 20→17；标题 `lineHeight=42`（CJK/Latin 统一推进）、年份/正文整组上移 3px、正文行距 38→36、年份→正文间距 3；真机 05 聚焦 450 / 493 / 531,568,606。
   - 专辑行：`albums-header` 50+51+0 → 24+51+1；标题/年份**居中**、`labelShift` 24→26、封面下间距 1→5；9 号页聚焦标题 702..723 / 年份 740..759。
