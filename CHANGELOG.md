@@ -1,5 +1,13 @@
 # 变更记录
 
+## [未发布] — 2026-12-29 · 歌手页按参考 1→9 收口（`de5169b`，44.57，附演示视频）
+
+- **范围**：按 `_work/screenshots/2026-12-28/jpg/` 文件名 1→9（用户口径）修复歌手页剩余差异：顶部三圆钮焦点反白 + 收藏星形 + 图标放大 + 聚焦 1.088×；歌曲气泡白 6% + 全周 1px 白 14% 描边 + 圆角 20；代表专辑未聚焦面板白 13% + 浅色字、标题 32/年份 30/正文 28·38、圆角 22；专辑横排 1.15× + 文字下移 24 + 未聚焦标题 `#A0A0A0`；代表专辑右缘 60；歌曲第二行聚焦滚 64；1→9 跨区块焦点链；标题行固定 112 / 分区标题 51 修复真机竖向节奏高 16px；专辑卡聚焦锚 y=320（底部 300 留白替代未做的音乐视频行滚动余量）。
+- **焦点健壮性**：`focusFeaturedCard` fallback 142→194；`backdropBlur` 初值改 `albumReturnSnap != null`；跨区块 requester 仅在目标可见时启用；`focusAlbumCard()` 受 `suppressAlbumRowScroll` 守卫；`ArtistFocusScrollSpec` 以 380..560 范围屏蔽专辑卡默认纵向 bringIntoView。
+- **验证**：全量单测 **190 例 = 188 通过 + 2 跳过**（`ArtistPageLayoutTest` 5 例）；真机 1→9 全部按通（04/07 仅底部 10px 不同、05/08 逐像素一致，与参考一致）；APK `_work/apk/fnmusictv-0.1.2-artist-gaps-2026-12-29.apk`（24,468,883 bytes，SHA-256 `36a3d305e996e33d6ff4fdf420d955ae5c84b64cce61f75b6ad1ed277b0f44a5`）已装电视 + AOT speed；证据 `_work/apk/verify-artist-gaps-2026-12-29/`（`REPORT.md`、`frames/`、`final-1to9-contact-sheet.png`）。
+- **演示视频**：`_work/apk/verify-artist-gaps-2026-12-29/artist-page-1to9-demo-2026-12-29-30fps.mp4`（1080p / H.264 / 30fps / 21.0s / 4.4MB，SHA-256 `a64770e9255abfb429abbec5260c82f523de6beb0c61144967f2638a428d66b8`）；内容为 1→9 完整路径 + 返回默认页。
+- **状态**：本地提交 `de5169b`（代码），**未 push、未发版**；正式包仍 0.1.2 / ui80；qa-device 44.57。**未改**：代表专辑卡 1210×600 / 间距 20 / 左边距 60（参考未聚焦 1160×580、聚焦 1210×605、间距 40、左 80）；顶部右侧圆钮比播放高约 7px；未聚焦圆 68 vs 66；`David Tao` 标签；音乐视频行不做。
+
 ## [未发布] — 2026-12-29 · vsync / 队列 / 歌词三组改动补提交（9586709 / bd5963e / 9588a70）
 
 - **提交**：`9586709` vsync（`ui/FramePacing.kt` 新增、`ui/player/SmoothPosition.kt`、`ui/components/PlayingWaveform.kt`）；`bd5963e` 队列（`ui/player/PlayerQueueFlow.kt` + `PlayerQueueFlowTest.kt` / `PlayerQueueReboundGuardTest.kt` / `PlayerQueueOverlapTest.kt` 新增）；`9588a70` 歌词（`data/OnlineLyrics.kt` + `LyricsSourcePriorityTest.kt`）。这三组即 44.47 / 44.48 / 44.49 的源码，12-29 真机复测通过（44.55）。
