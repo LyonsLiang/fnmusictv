@@ -23,9 +23,10 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * 队列封面流：左右翻页时目标封面只能从一侧单调靠近中心，不能越过中线再弹回来。
  *
- * 回归的是 ui77/78 聚焦封面放大后出现的回弹：焦点槽宽若跟着 spring 动画，
+ * 回归的是 ui77/78 聚焦封面放大后出现的回弹（历史：焦点槽宽若跟着 spring 动画，
  * `animateScrollToItem` 会按旧槽宽算目标距离，到位后再 snap 到新槽宽对应的位置，
- * 目标项 offset 会先变成负数（越过中心）再回到 0。这里逐帧记录目标项 offset。
+ * 目标项 offset 会先越过中心再回到 0）。现在所有槽宽固定 540，视觉缩放 / 平移由全局
+ * 焦点进度派生；这里继续逐帧记录目标项 offset，守住「只从一侧单调靠近中心」。
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

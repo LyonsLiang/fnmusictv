@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyRow
@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,7 +54,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -67,11 +65,11 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.fnnas.fnmusictv.data.Cover
+import cn.fnnas.fnmusictv.data.CoverLoader
 import cn.fnnas.fnmusictv.data.FnHttp
 import cn.fnnas.fnmusictv.data.Track
 import cn.fnnas.fnmusictv.ui.components.PlayingWaveform
 import cn.fnnas.fnmusictv.ui.components.StretchedText
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -91,6 +89,14 @@ import kotlin.math.roundToInt
  * 只放大封面，歌名 / 歌手 / 专辑行文字不缩放，但整体下移 (scale - 1) × 封面边长 / 2，
  * 让文字与放大后封面底边仍保持 [PlayerMetrics.FLOW_LABEL_GAP]；动画与资料库卡片一致：
  * spring(dampingRatio = 0.75f, stiffness = 700f)。「当前曲」仍只由文案颜色与播放页焦点位置区分。
+ *
+ * 几何模型（2026-12-26，解决慢动作下焦点切换时的封面轻微重叠 / 首帧跳变）：
+ *  - 所有条目槽宽固定为 [PlayerMetrics.COVER_SIZE]（540），间距固定 [PlayerMetrics.FLOW_GAP]（16），
+ *    因此 LazyRow 的滚动锚点、目标 offset 与 `animateScrollToItem` 的终点都不再随焦点变化；
+ *  - 聚焦封面的视觉放大（540→588.6）会超出槽宽 24.3px/侧；为了让视觉间距始终是 16，
+ *    槽本身按焦点位置整体平移：聚焦项 0、左侧项 -24、右侧项 +24（用与缩放相同的 spring 过渡）。
+ *    这样焦点切换那一帧不再改布局宽度，旧聚焦封面缩小与平移同步进行，不会先盖到相邻封面，
+ *    也不会出现之前「槽宽先到位、视觉缩放后到位」造成的 8px 重叠。
  * 进场 / 退场飞行期间，聚焦封面的视觉缩放随封面流进度收放，起止保持 540×540，
  * 与播放页左列封面无缝交接。
  */
@@ -134,18 +140,16 @@ fun PlayerCoverFlow(
         val coverSize = PlayerMetrics.COVER_SIZE.dp
         val coverTop = PlayerMetrics.FLOW_TOP.dp
         val coverSizePx = with(density) { coverSize.toPx() }
-        // 与下方条目 layout 使用同一套取整：非聚焦槽宽 = coverSizePx、聚焦槽宽 = coverSizePx + focusExtraPx、
-        // 槽间距 = FLOW_GAP。焦点切换前重设滚动锚点时会用到这些几何量。
-        val coverSlotPx = coverSizePx.roundToInt()
-        val flowGapPx = with(density) { PlayerMetrics.FLOW_GAP.dp.toPx() }
+        // 聚焦封面每侧溢出槽宽的量：与旧实现的「聚焦槽多 48px（每侧 24）」取整口径一致。
+        // 这个值同时是左右非聚焦封面让开的距离：视觉间距 = FLOW_GAP（16）不变。
         val focusExtraPx: Float =
-            (((PlayerMetrics.FLOW_FOCUS_SCALE - 1f) * coverSizePx / 2f).roundToInt() * 2).toFloat()
-        val queuePitchPx = coverSlotPx + flowGapPx
+            ((PlayerMetrics.FLOW_FOCUS_SCALE - 1f) * coverSizePx / 2f).roundToInt().toFloat()
         // 聚焦封面围绕中心放大，顶部会高出布局顶 (scale - 1) × coverSize / 2 ≈ 24px。
         // 给 LazyRow 留出裁剪余量（spring 会轻微回弹，再留 1px），避免聚焦封面顶部被裁。
         val clipExtra = (ceil((PlayerMetrics.FLOW_FOCUS_SCALE - 1f) * PlayerMetrics.COVER_SIZE / 2f) + 1f).dp
-        // 聚焦项的布局槽会随封面一起加宽，首末留白按最大槽宽计算；这样首帧和居中定位都不偏移。
-        val sidePadding = ((maxWidth - coverSize * PlayerMetrics.FLOW_FOCUS_SCALE) / 2f).coerceAtLeast(0.dp)
+        // 所有槽宽固定 540：首末留白按槽宽计算，`animateScrollToItem(target)` 滚到项起点时
+        // 槽中心正好落在屏幕中线（聚焦封面的 24.3px 溢出两侧对称，视觉中心仍是中线）。
+        val sidePadding = ((maxWidth - coverSize) / 2f).coerceAtLeast(0.dp)
 
         val targetCenter = with(density) {
             androidx.compose.ui.geometry.Offset(
@@ -163,32 +167,22 @@ fun PlayerCoverFlow(
         )
         val listState = testListState ?: rememberedListState
         var listInitialized by remember { mutableStateOf(false) }
-        // 记录上一次完成布局的焦点下标。焦点切换时，LazyList 会用旧的滚动锚点（通常是旧焦点）重新测量；
-        // 当新焦点在旧焦点左侧时，新聚焦槽变宽 48px 会把旧焦点往右推，列表为保持旧焦点不动会自动
-        // scroll +48，把新目标连同画面整体向左推 24px——这就是「向左翻先反向再回来」的回弹。
-        // 在重组应用后、布局测量前，把锚点改到新目标并保持物理 scroll 不变（详见
-        // [reanchorBeforeFocusChange]），新旧焦点只会朝行进方向移动，即可消除这次反向补偿。
-        val lastFocusedRef = remember { mutableStateOf(browseIndex) }
-        // 预锚定时如果旧动画仍在跑，LazyList 会额外起一个中断协程；新动画要等它收尾后再开始，
-        // 否则可能被它取消后停在原地。慢速单步（未滚动）不需要等，避免白白多延迟一帧。
-        val waitForScrollCancelRef = remember { mutableStateOf(false) }
-        SideEffect {
-            val old = lastFocusedRef.value
-            if (old != browseIndex) {
-                val wasScrolling = listState.isScrollInProgress
-                // 返回键归位走瞬时居中，不要插入预锚定帧。
-                val didReanchor = !snapScroll && reanchorBeforeFocusChange(
-                        state = listState,
-                        oldFocus = old,
-                        newFocus = browseIndex,
-                        itemCount = queue.size,
-                        pitchPx = queuePitchPx,
-                        focusExtraPx = focusExtraPx,
-                    )
-                // 只有本次确实重锚、且当时旧动画还在跑，才需要等取消协程收尾；
-                // 右切 / 慢速单步 / 无重锚的左跳保持原来的起滚时机。
-                waitForScrollCancelRef.value = didReanchor && wasScrolling
-                lastFocusedRef.value = browseIndex
+        // 焦点位置（连续浮点）：平移与绘制缩放都由它派生，而不是两个独立的 spring。
+        // 两个独立 spring 在快速连按 / 反向时进度会失步：旧聚焦封面可能还没缩回去，
+        // 新聚焦/被越过的封面就已经靠过来，导致过渡帧重叠。单一进度下对任意 i：
+        //   平移 = 24 * clamp(i - f, -1, 1)
+        //   缩放 = 1 + 0.09 * clamp(1 - |i - f|, 0, 1)
+        // 相邻两项的间隙恒为约 15.7px（540*1.09 比 588 多 0.6px），任意时刻都不会互相压住。
+        val focusPosition = remember { Animatable(browseIndex.toFloat()) }
+        LaunchedEffect(browseIndex, snapScroll) {
+            val target = browseIndex.toFloat()
+            if (snapScroll) {
+                focusPosition.snapTo(target)
+            } else {
+                focusPosition.animateTo(
+                    targetValue = target,
+                    animationSpec = spring(dampingRatio = 0.75f, stiffness = 700f),
+                )
             }
         }
         // 记住上一次的浏览序号：只有「用户主动左右翻」才用动画滚动；
@@ -197,14 +191,6 @@ fun PlayerCoverFlow(
         LaunchedEffect(browseIndex, queue.size) {
             if (queue.isEmpty()) return@LaunchedEffect
             val target = browseIndex.coerceIn(queue.indices)
-            if (waitForScrollCancelRef.value) {
-                // 等预锚定触发的取消协程 / 旧动画收尾，避免新动画被取消后「按住不动」。
-                withFrameNanos { }
-                while (listState.isScrollInProgress) {
-                    withFrameNanos { }
-                }
-                waitForScrollCancelRef.value = false
-            }
             // snapScroll 不进 key：它只是「这次变化要不要瞬时定位」的标志。
             if (!listInitialized || snapScroll) {
                 // 首次打开 / 返回键归位：都直接**瞬时居中**，不做滚动动画。
@@ -262,11 +248,13 @@ fun PlayerCoverFlow(
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (event.key) {
                         Key.DirectionLeft -> {
+                            prefetchQueueCoversAhead(queue, (browseIndex - 1).coerceIn(queue.indices), -1)
                             onMove(-1)
                             true
                         }
 
                         Key.DirectionRight -> {
+                            prefetchQueueCoversAhead(queue, (browseIndex + 1).coerceIn(queue.indices), 1)
                             onMove(1)
                             true
                         }
@@ -302,17 +290,20 @@ fun PlayerCoverFlow(
                 }
                 // 唯一焦点 = 居中的浏览项；它与正在播放曲（currentIndex）可以不同。
                 val focused = index == browseIndex
-                // 只放大封面（资料库卡片同一套 spring）。
-                val coverScale = animateFloatAsState(
-                    targetValue = if (focused) PlayerMetrics.FLOW_FOCUS_SCALE else 1f,
-                    animationSpec = spring(dampingRatio = 0.75f, stiffness = 700f),
-                    label = "queueCoverScale",
-                )
+                // 所有视觉几何由全局 focusPosition 派生（只在绘制相读取，不触发重组）：
+                // 焦点项 scale 1.09 / shift 0，左侧项 -24，右侧项 +24；焦点在两项之间时连续插值。
+                val itemShift = {
+                    ((index - focusPosition.value).coerceIn(-1f, 1f) * focusExtraPx)
+                }
+                val focusScale = {
+                    val distance = kotlin.math.abs(index - focusPosition.value)
+                    1f + (PlayerMetrics.FLOW_FOCUS_SCALE - 1f) * (1f - distance).coerceIn(0f, 1f)
+                }
                 // 进场 / 退场时让视觉缩放跟随封面流进度一起收放：
                 // 飞行起止仍是 540×540，与播放页左列封面无缝交接，不改变现有飞回 / 进场动画的路径与时长。
-                // 布局槽按最终焦点态预留（见下方 layout）；封面视觉缩放仍走 spring。
+                // 布局槽固定为封面边长（540），焦点造成的 1.09× 放大由上面的平移 + 绘制缩放表达。
                 val visualScale = {
-                    1f + (coverScale.value - 1f) * enterProgress()
+                    1f + (focusScale() - 1f) * enterProgress()
                 }
                 // 聚焦的歌名变白；未聚焦歌名与歌手行同灰（用户确认），120ms 跟随焦点过渡。
                 val titleColor by animateColorAsState(
@@ -323,23 +314,11 @@ fun PlayerCoverFlow(
                 val secondaryLine = queueSecondaryLine(track, focused)
                 Column(
                     Modifier
-                        // 布局槽宽度 = 封面边长 × 最终焦点缩放，封面在槽内居中：
-                        // 放大后与两侧相邻封面的间距仍然恰好是 FLOW_GAP，不会压住 / 重叠相邻封面。
-                        // 槽宽只按 focused 的最终态定值，不读取动画值；因此滚动目标不会边滚边变。
-                        .layout { measurable, constraints ->
-                            val width = coverSizePx.roundToInt()
-                            // 槽宽按最终焦点态直接到位（视觉缩放仍走 spring）：
-                            // 若槽宽跟着 spring 一起变，animateScrollToItem 会按旧槽宽算目标距离，
-                            // 到位后再 snap 到新槽宽对应的位置，观感就是先冲过头再弹回来。
-                            val slotScale = if (focused) PlayerMetrics.FLOW_FOCUS_SCALE else 1f
-                            val extra = ((slotScale - 1f) * coverSizePx / 2f).roundToInt()
-                            val placeable = measurable.measure(
-                                constraints.copy(minWidth = width, maxWidth = width),
-                            )
-                            layout(width + extra * 2, placeable.height) {
-                                placeable.placeRelative(extra, 0)
-                            }
-                        },
+                        // 所有槽宽固定 540，间距固定 16：LazyRow 的布局与滚动目标不随焦点变化，
+                        // animateScrollToItem 的终点稳定；视觉上的「展开」由整项水平平移表达。
+                        .width(coverSize)
+                        // 平移放 graphicsLayer（层属性更新，不触发每帧重排、也不用重录整项绘制指令）。
+                        .graphicsLayer { translationX = itemShift() },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(
@@ -370,15 +349,12 @@ fun PlayerCoverFlow(
                         }
                     }
                     // 文字不缩放：整体下移 (scale - 1) × 封面边长 / 2，与放大后封面底边保持原有间距。
-                    // offset 在布局阶段读取 scale，动画期间不触发重组。
+                    // 同在层属性里读取 scale：动画期间不触发重组 / 重排，也不重录文字。
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .offset {
-                                IntOffset(
-                                    0,
-                                    ((visualScale() - 1f) * coverSizePx / 2f).roundToInt(),
-                                )
+                            .graphicsLayer {
+                                translationY = ((visualScale() - 1f) * coverSizePx / 2f).roundToInt().toFloat()
                             },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -458,6 +434,21 @@ internal fun queueTopLabel(queueTitle: String?, current: Track?): String {
     queueTitle?.takeIf(String::isNotBlank)?.let { return it }
     current?.album?.name?.takeIf(String::isNotBlank)?.let { return it }
     return current?.artistLine.orEmpty()
+}
+
+/**
+ * 预取新焦点继续前进方向上的 2 张封面（按键事件里调用，不触发重组）。
+ *
+ * 封面的 URL 与 targetPx 必须和 [Cover] 完全一致，才能命中同一个 LruCache key；
+ * 队列翻页时下一张封面往往还没进入 LazyRow 的可见区，提前解码能避免首次进入视口时
+ * 同时下载 / 解码造成的掉帧（与资料库网格的 [CoverLoader.prefetch] 用法一致）。
+ */
+private fun prefetchQueueCoversAhead(queue: List<Track>, center: Int, direction: Int) {
+    for (d in 1..2) {
+        queue.getOrNull(center + direction * d)?.let { track ->
+            CoverLoader.prefetch(FnHttp.coverUrl(track.coverId, 1000), PlayerMetrics.COVER_TARGET_PX)
+        }
+    }
 }
 
 /**
@@ -554,56 +545,6 @@ private fun QueueLabelLine(
     }
 }
 /**
- * 焦点向左切换前，把 LazyList 的滚动锚点放到**新焦点**上并保持当前物理滚动位置不变。
- *
- * 背景：LazyRow 的每个条目槽宽随焦点变化（聚焦 588px、非聚焦 540px，差 48px）。Compose 在重新测量时
- * 会以 `firstVisibleItemIndex / firstVisibleItemScrollOffset` 所指的项为锚点。翻到左侧时，旧焦点（在
- * 新目标右边）正好是当时的锚点：新聚焦槽变宽 48px 会把旧焦点顶右，LazyList 为保持旧焦点位置不动会
- * 自动把 scroll 加 48，于是新目标与画面先整体向左退 24px（目标中心 -580 → -604），再被滚动动画拉回
- * 右侧中线——观感就是「向左翻先轻微回弹一下」；快速连按时每按一次都插入一次这种反向补偿，回弹更明显。
- *
- * 修法：在布局测量之前，把锚点改成新目标本身，并让布局后的物理 scroll 与当前完全相同。这样：
- *  - 新目标左缘不动（raw 不变），槽宽 540→588，中心向行进方向（右）移 24px；
- *  - 旧焦点失焦后槽宽 588→540，中心同样向右移 24px；
- *  - 其余可见封面（旧焦点两侧的外围项）位置完全不动。
- * 也就是整行没有任何一项向左退，随后滚动动画再把目标拉到中线。右侧翻页（新焦点在右）原来就不会反向
- * 补偿，这里保持原逻辑不动。
- *
- * 只在相邻翻页 / 少量连按时使用；返回键归位、换队列等整段跳转仍走原先的定位路径。
- */
-internal fun reanchorBeforeFocusChange(
-    state: androidx.compose.foundation.lazy.LazyListState,
-    oldFocus: Int,
-    newFocus: Int,
-    itemCount: Int,
-    pitchPx: Float,
-    focusExtraPx: Float,
-): Boolean {
-    if (newFocus == oldFocus) return false
-    // 只有焦点向左移时，旧焦点才会成为「挡在新目标右侧」的锚点并触发 +48 反向补偿。
-    // 向右翻时锚点在新目标左侧，槽宽变化只让目标/旧焦点朝行进方向移动，保持原逻辑即可。
-    if (newFocus > oldFocus) return false
-    if (itemCount <= 0) return false
-    if (state.layoutInfo.totalItemsCount == 0) return false
-    // 整段跳转（返回键归位 / 换队列）不做预锚定，避免把锚点放到离视口很远的位置。
-    // 6 足以覆盖同一帧内连续快速按键（通常 1～3 次），又不会让返回归位这类大跳变走这里。
-    if (abs(newFocus - oldFocus) > 6) return false
-    val anchorIndex = state.firstVisibleItemIndex
-    val anchorOffset = state.firstVisibleItemScrollOffset
-    // 当前布局下锚点项的内容起点（与 LazyListItemInfo.offset 同一套坐标系，不含 contentPadding）：
-    // 只有位于旧焦点之后的项，才会因为旧聚焦槽多出来的 focusExtraPx 而右移。
-    val scroll = pitchPx * anchorIndex +
-        (if (anchorIndex > oldFocus) focusExtraPx else 0f) +
-        anchorOffset
-    // 物理 scroll 保持原值；锚点必须 <= 新目标，这样它前面没有聚焦槽，内容起点就是 pitch * newAnchor。
-    // 优先让偏移非负，避免依赖负的 firstVisibleItemScrollOffset 语义。
-    val clampedScroll = scroll.coerceIn(0f, pitchPx * (itemCount - 1).coerceAtLeast(0))
-    val newAnchor = minOf(newFocus, (clampedScroll / pitchPx).toInt()).coerceAtLeast(0)
-    state.requestScrollToItem(newAnchor, (clampedScroll - pitchPx * newAnchor).roundToInt())
-    return true
-}
-
-/**
  * 瞬时把第 [target] 项定到**视口正中**（返回键归位用）。
  *
  * 不用 `scrollToItem(target, scrollOffset)` 的偏移语义（方向实测反直觉、且受 contentPadding 影响），
@@ -634,8 +575,8 @@ private suspend fun centerOnItemInstant(
  * 把第 [target] 项**像素级居中**（不是「可见」）。
  *
  * `animateScrollToItem(target)` 的终点由「目标项当前 offset + 最后 snapToItem(target, 0)」决定；
- * 槽宽已按最终焦点态固定（见条目布局），目标项 offset 不再随焦点缩放 spring 变化，
- * 因此它会直接滚到居中位置、末尾的 snap 是空操作。末尾再按真实布局补一次差额，
+ * 所有条目槽宽固定为 540、间距固定 16（视觉放大与让位只做平移 + 绘制缩放），目标项 offset
+ * 不随焦点变化，因此它会直接滚到居中位置、末尾的 snap 是空操作。末尾再按真实布局补一次差额，
  * 只用于极少数边界情况（正常情况下差额为 0）。
  */
 private suspend fun centerOnItem(state: androidx.compose.foundation.lazy.LazyListState, target: Int) {

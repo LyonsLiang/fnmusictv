@@ -27,33 +27,23 @@ import org.robolectric.annotation.GraphicsMode
 import kotlin.math.abs
 
 /**
- * 队列封面流切歌「首帧反向」严格回归——按键驱动（真机遥控路径）。
+ * 队列封面流切歌「不回弹 / 不跳变」严格回归——按键驱动（真机遥控路径）。
  *
- * ## 背景
- * `PlayerQueueFlowTest` 只看目标项 raw offset 是否越过中线，覆盖不到本回归；ui79 之后用户仍反馈
- * 「向左切先轻微回弹、连按更明显」。根因是聚焦槽宽会随焦点变化（588px ↔ 540px，差 48px）：
- * 左切时旧焦点（在目标右侧）正好是 LazyList 的滚动锚点，新聚焦槽变宽会把旧焦点顶右，列表为保持
- * 旧焦点位置不动会自动把 scroll 加 48，于是目标与旧焦点整体向左退 24px（目标中心 -580 → -604），
- * 再被滚动动画拉回——观感就是先反向再回弹。
+ * ## 背景（2026-12-26 几何模型）
+ * ui79/ui80 曾用「焦点槽宽 588 ↔ 540」表达 1.09× 放大：槽宽一变，LazyList 的锚点补偿会让目标 / 旧焦点
+ * 在首帧先跳 24px（左切甚至先反向回弹）；同时槽宽先到位、视觉缩放后到位的过渡帧里，旧聚焦封面会盖到
+ * 相邻封面约 8px。现在槽宽统一固定 540、间距固定 16，聚焦放大与左右让位由**同一个全局焦点进度**
+ * 统一派生（平移 + 绘制缩放），LazyList 的滚动目标不再随焦点变化，也不再需要重锚。
  *
- * 生产代码在 `PlayerCoverFlow` 的 SideEffect 里、布局测量前把滚动锚点改到新目标、保持物理 scroll
- * 不变（见 `PlayerQueueFlow.kt` 的 `reanchorBeforeFocusChange`，即 B 方案：左切时目标/旧焦点各
- * 沿行进方向前移 24px，**外围可见项完全不动**；右切保持旧逻辑，同样是目标/旧焦点前移 24px）。
- * 本测试用 `performKeyInput → onPreviewKeyEvent → onMove → browseIndex → SideEffect` 走**真按键**
- * 路径，与真机遥控一致（`PlayerQueueReboundProbeTest` 里的诊断用例是直接改 browseIndex，只走
- * SideEffect 兜底，不覆盖按键时序）。
+ * 本测试用 `performKeyInput → onPreviewKeyEvent → onMove → browseIndex` 走**真按键**路径，
+ * 与真机遥控一致（直接改 browseIndex 的诊断用例只覆盖兜底路径，不覆盖按键时序）。
  *
  * ## 断言（每步都查）
- * 1. 重排后首帧旧焦点/目标都只能沿行进方向前移（不反向）；旧焦点原本居中时前移量 ≤ 24px
- *    （B 方案实测 +24；A 方案为 0；旧实现左切为 -24 反向）。
- * 2. 旧焦点原本居中时，除旧焦点/新目标外的**外围可见项**在重排首帧不得移动（|Δ| ≤ 1px）。
- *    这是 A 方案（中心不动、scroll ±24，外围反向 24px）与 B 方案的分界。
+ * 1. 所有可见项的槽宽恒为 540（布局不随焦点重排；视觉放大只做绘制缩放 + 平移）。
+ * 2. 按键后首帧，旧焦点与所有原有可见项都不得向行进反方向移动（不出现先跳 / 回弹）。
  * 3. 目标从按下前到停稳单调接近中心，且不越过中线（左切 dC 不出现正、右切不出现负）。
  * 4. 连按的中间步在按键间隔内必须真的向中心推进（≥ 1px）——若新动画被取消协程误取消，会停在非 0。
  * 5. 最后一步必须停稳在 raw offset 精确 0、中心 dC=0，且离中线最近的就是目标项。
- *
- * 用例：慢速 ←/→ 单步、←/→ 80ms 连按（20 项中队）、队尾 9→4（首帧受 end-padding 钳制）、
- * 连按到 0、以及按键落在旧动画收尾附近（320ms）的连按。
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -91,7 +81,7 @@ class PlayerQueueReboundGuardTest {
         }
     }
 
-    /** 队尾向左连按 5 次（80ms）：9 → 4。队尾首帧受 end-padding 钳制，旧焦点会正向补偿 24px。 */
+    /** 队尾向左连按 5 次（80ms）：9 → 4。队尾首帧受 end-padding 钳制，目标停在边界。 */
     @Test
     fun rapidLeft80msFromQueueEnd() {
         runScenario(queue = MockData.tracks, start = 9) {
@@ -318,72 +308,40 @@ class PlayerQueueReboundGuardTest {
             val label = "步骤 ${from}→${to}（${if (direction < 0) "左切" else "右切"}）"
             assertTrue("$label 没有任何采样帧", frames.isNotEmpty())
 
-            // 重排后首帧 = 目标槽宽或旧焦点槽宽相对按下前发生变化的那一帧（按下后第 0 帧仍是旧布局）。
-            val postIndex = frames.indexOfFirst { f ->
-                val targetSizeBefore = pre.sizeOf(to)
-                val oldSizeBefore = pre.sizeOf(from)
-                val targetSize = f.sizeOf(to)
-                val oldSize = f.sizeOf(from)
-                (targetSizeBefore != null && targetSize != null && targetSize != targetSizeBefore) ||
-                    (oldSizeBefore != null && oldSize != null && oldSize != oldSizeBefore)
-            }
-            assertTrue("$label 没找到焦点槽宽重排后的首帧（按键可能没触发重排）", postIndex >= 0)
-            val post = frames[postIndex]
-
-            val preOld = pre.centerDelta(from)
-            val postOld = post.centerDelta(from)
-            assertTrue("$label 旧焦点 $from 在重排前后应可见：pre=$preOld post=$postOld", preOld != null && postOld != null)
-
-            // 1) 旧焦点首帧不得反向。
-            if (direction < 0) {
-                assertTrue("$label 首帧旧焦点反向（应向右/增大）：pre=$preOld post=$postOld", postOld!! >= preOld!! - 1f)
-            } else {
-                assertTrue("$label 首帧旧焦点反向（应向左/减小）：pre=$preOld post=$postOld", postOld!! <= preOld!! + 1f)
-            }
-
-            // 2) 旧焦点原本居中（上一步已停稳）时：旧焦点只能沿行进方向前移 ≤24px；
-            //    外围可见项必须原地不动（B 方案；A 方案会让外围反向 24px）。
-            val oldAtRest = abs(preOld!!) <= 1f
-            if (oldAtRest) {
-                val oldForward = if (direction < 0) postOld!! - preOld!! else preOld!! - postOld!!
-                assertTrue(
-                    "$label 旧焦点中心应沿行进方向前移 ≤24px（B 方案 +24；A 方案 0；旧实现左切 -24 反向）：$preOld→$postOld",
-                    oldForward >= -1f && oldForward <= 25f,
-                )
-                for (index in pre.visible.keys) {
-                    if (index == from || index == to) continue
-                    val before = pre.centerDelta(index) ?: continue
-                    val after = post.centerDelta(index) ?: continue
-                    assertTrue(
-                        "$label 外围可见项 $index 不应随焦点切换移动（B 方案外围不动；A 方案反向 24px）：$before→$after",
-                        abs(after - before) <= 1f,
-                    )
+            // 1) 槽宽必须全程固定 540：焦点切换不再改布局宽度，LazyRow 也就不会出现锚点补偿式跳变。
+            for (frame in listOf(pre) + frames) {
+                for ((index, value) in frame.visible) {
+                    assertEquals("$label 可见项 $index 的槽宽应恒为 540", 540, value.second)
                 }
             }
 
-            // 3) 目标首帧不得向外反向；原本在停稳状态时只允许沿行进方向前移 ≤24px。
+            val post = frames.first()
+            // 2) 首帧所有原有可见项都不得向行进反方向移动（直接改布局宽度会先跳 24px）。
+            for (index in pre.visible.keys) {
+                val before = pre.centerDelta(index) ?: continue
+                val after = post.centerDelta(index) ?: continue
+                val forward = if (direction < 0) after - before else before - after
+                assertTrue(
+                    "$label 首帧可见项 $index 向反方向移动（应沿行进方向）：before=$before after=$after",
+                    forward >= -1f,
+                )
+            }
+
             val preTarget = pre.centerDelta(to)
             val postTarget = post.centerDelta(to)
-            assertTrue("$label 重排后目标 $to 应可见", postTarget != null)
+            assertTrue("$label 按键后目标 $to 应可见：pre=$preTarget post=$postTarget", postTarget != null)
             if (preTarget != null) {
                 if (direction < 0) {
                     assertTrue("$label 目标向外反向（应向右/增大）：pre=$preTarget post=$postTarget", postTarget!! >= preTarget - 1f)
                 } else {
                     assertTrue("$label 目标向外反向（应向左/减小）：pre=$preTarget post=$postTarget", postTarget!! <= preTarget + 1f)
                 }
-                if (oldAtRest) {
-                    val targetForward = if (direction < 0) postTarget!! - preTarget else preTarget - postTarget!!
-                    assertTrue(
-                        "$label 目标首帧应沿行进方向前移 ≤24px（B 方案 -580→-556）：pre=$preTarget post=$postTarget",
-                        targetForward >= -1f && targetForward <= 25f,
-                    )
-                }
             }
 
-            // 4) 目标从按下前到本步最后一帧单调接近中心，且不越过中线。
+            // 3) 目标从按下前到本步最后一帧单调接近中心，且不越过中线。
             val seq = mutableListOf<Float>()
             if (preTarget != null) seq.add(preTarget)
-            for (f in frames.drop(postIndex)) f.centerDelta(to)?.let { seq.add(it) }
+            for (frame in frames) frame.centerDelta(to)?.let { seq.add(it) }
             assertTrue("$label 目标可见帧不足：$seq", seq.size >= 2)
             if (direction < 0) {
                 for (i in 1 until seq.size) {
@@ -397,7 +355,7 @@ class PlayerQueueReboundGuardTest {
                 assertTrue("$label 目标越过中线（右切 min 应 ≥-1）：$seq", seq.minOrNull()!! >= -1f)
             }
 
-            // 5) 停住 / 精确落点 / 没有停在中途不动。
+            // 4) 停住 / 精确落点 / 连按时确实在推进。
             val last = frames.last()
             if (settle) {
                 assertEquals("$label 停稳后目标 $to raw offset 应精确为 0", 0, last.rawOf(to))
@@ -406,7 +364,6 @@ class PlayerQueueReboundGuardTest {
             } else {
                 val lastDc = last.centerDelta(to)
                 assertTrue("$label 连按间隔末帧目标 $to 应仍可见（疑似被甩出视口）", lastDc != null)
-                // 新动画若被 requestScrollToItem 的取消协程误取消，目标会停在 postTarget 不动。
                 val movedForward = if (direction < 0) lastDc!! - postTarget!! else postTarget!! - lastDc!!
                 assertTrue(
                     "$label 按键后目标停在 $postTarget 没向中心推进（疑似 cancel 竞态）：末帧=$lastDc 轨迹=$seq",
