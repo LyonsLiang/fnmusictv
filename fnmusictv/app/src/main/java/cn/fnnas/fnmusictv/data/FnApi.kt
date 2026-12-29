@@ -450,7 +450,8 @@ class FnApi {
 
         fun parseAlbum(json: JSONObject): Album = Album(
             guid = json.optString("guid"),
-            name = json.optString("name"),
+            // 2026-12-29：华语专辑显示名映射（David Tao → 陶喆同名专辑）；仅显示，不改 NAS 标签。
+            name = displayAlbumName(json.optString("name")),
             coverId = json.optString("coverId").takeIf { it.isNotBlank() },
             releaseDate = json.optString("releaseDate").takeIf { it.isNotBlank() },
             artists = parseArtists(json.optJSONArray("artists")),

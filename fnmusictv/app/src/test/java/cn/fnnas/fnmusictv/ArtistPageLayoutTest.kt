@@ -29,6 +29,7 @@ import cn.fnnas.fnmusictv.data.Album
 import cn.fnnas.fnmusictv.data.AlbumIntroStore
 import cn.fnnas.fnmusictv.data.AppContextHolder
 import cn.fnnas.fnmusictv.data.Artist
+import cn.fnnas.fnmusictv.data.FnApi
 import cn.fnnas.fnmusictv.data.Prefs
 import cn.fnnas.fnmusictv.data.Track
 import cn.fnnas.fnmusictv.ui.AppViewModel
@@ -469,6 +470,18 @@ class ArtistPageLayoutTest {
             // 用英文名 David Tao 兜底也能识别为陶喆。
             val david = Artist("a-david", "David Tao", null)
             assertEquals(listOf("黑色柳丁", "I'm O.K."), vm.featuredAlbums(david, albums).map { it.name })
+            // 2026-12-29：服务端专辑名仍是 David Tao 时，客户端解析统一显示中文正式名；
+            // 其它专辑原样返回（不改 NAS 标签）。
+            assertEquals(
+                "David Tao 显示为陶喆同名专辑",
+                "陶喆同名专辑",
+                FnApi.parseAlbum(org.json.JSONObject().put("guid", "al-david-tao").put("name", "David Tao")).name,
+            )
+            assertEquals(
+                "未命中的专辑名原样返回",
+                "黑色柳丁",
+                FnApi.parseAlbum(org.json.JSONObject().put("guid", "al-heise").put("name", "黑色柳丁")).name,
+            )
 
             // 其它歌手 + intro 数据：仍按 intro 逻辑挑（带介绍且正文够长、哈希取两张）。
             val intros = AlbumIntroStore.Data(
