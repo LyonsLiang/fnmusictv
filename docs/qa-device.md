@@ -1,8 +1,15 @@
 # 真机验证报告
 
-> 版本：0.1.0 · 最近更新：2026-12-24（阶段四十三 1:1 复刻 Xbox 版 Apple Music；晚续 44.1～44.7：歌词切行滚动 / 专辑圆钮 Ø70 + 新图标 34.5dp / 全 App SF Pro（播放页 700、其他页 500；中文系统 fallback，移除苹方）/ 英文歌词字号+字距 +5% / 歌手 500；深夜 44.8：专辑详情封面加顶栏气泡风格圆角阴影（左侧无阴影 + 整体削弱 60%；播放页封面不要阴影）/ 歌名前动态波形框（播放伸缩、暂停 4 方块）/ 歌名 + 歌手 + 波形框下移 10px；凌晨 44.9：专辑详情选中胶囊阴影改顶栏气泡风格 / 当前播放行 3 条动态波形；44.10：Taylor Swift 新专辑歌词修复（网易云 YRC → 酷狗 KRC 兜底 / 去 `(feat. …)` 搜索 + tlyric 译文 / LRC 回落非当前行 28% 白）；44.11：播放页歌词修正（剔除作词 / 作曲等制作信息行、YRC 译文改用 ytlrc、超长单音节换行）；44.12：专辑曲目选中胶囊阴影改 CSS 5 层风格（方案 B 近似）；44.13：胶囊阴影微调（第 1 层 -12px 扩展 + 16px 模糊）；44.14：专辑大封面阴影改 CSS 5 层风格；44.15：封面圆角 10 → 28；44.16：封面阴影再调（第 1 层 -28px、第 5 层 alpha 0）；44.17：顶栏文字字重 +100（500 / 600）；44.18：气泡项 700 + CJK 0.8px 补粗描边；44.19：气泡项字重 700 → 650、描边 0.8 → 0.4px；44.20：专辑播放胶囊三角改用 `播放按钮.png`；44.21：曲目选中行「▶」也改用 `播放按钮.png`；44.22：曲目选中行「▶」尺寸 30dp → 24dp；44.23：标签歌词接入 / 服务端优先（A）；44.24：资料库换排滚动缓动定稿（300ms / cubic-bezier(0.4, 1, 0, 1)）；44.25：修复 LRC 回落歌词非当前行空心回归；44.26：恢复服务端 LRC 歌曲的在线逐字歌词与辉光（混合方案 C）；44.27：专辑详情页 CSS 阴影预烘焙修复上下滚动 / 选曲卡顿；44.28：专辑当前播放行动态波形高度 -30%；44.29：顶栏字重只跟随白色气泡并随滑块 240ms 同步过渡（当前页白字不再加粗）；44.30：顶栏颜色 / 图标也只跟随白色气泡（当前页不再白字高亮，气泡外一律默认暗灰）；44.31：短专辑「更多{歌手}的作品」标题 / 卡片不再被固定封面遮住；44.32：歌手页从专辑返回还原滚动位置与专辑卡焦点（含经播放页逐级返回）；44.33～44.34：Apple Music TTML 逐字歌词 / 对唱左右对齐与 iTunesMetadata 译文；44.35：对唱 2 人 + 合唱 group 仍分左右；44.36：播放页版式（歌词右缘 / 歌名 / 歌手）对齐 + 超长歌名渐隐；性能探索暂停；44.37：播放页右下角控件对齐新版 AM / 翻译开关 / 增益弹层 / 图标 1:1 抗锯齿（ui53）；44.38～44.44：播放页控制条焦点 / 翻译、收藏、歌词开关 / 左列平移 / 队列返回焦点 / 图标 P0+P1 / 进入播放页去遮罩 / 队列选曲性能 / 专辑过渡页（ui54～ui64），当前正式包 ui64）
+> **当前状态（最近更新 2026-12-29）**
+> - **版本 / 正式包**：0.1.2 / ui80；`dist/飞牛音乐-fnmusictv-0.1.2-release.apk`（SHA-256 `e3bd0ba8…f41926`）。**未发新版**，正式包仍是 0.1.2 / ui80。
+> - **最新测试 APK**：`_work/apk/fnmusictv-0.1.2-artist-fade-2026-12-29.apk`（release / 0.1.2 / versionCode 3，SHA-256 `b472730f…326b21`），含全部已提交改动（含 `2e9821d` 背景过渡修复 + 2026-12-29 提交的 vsync/队列/歌词）；已装电视并 AOT（`status=speed`）。
+> - **已提交（2026-12-28，本地 main，未 push）**：`a3f87f3` 专辑过渡页 / 详情页取色改为色相簇并保留色相（44.52）；`b0fb185` / `b6bbbe5` 播放页暂停时底部控制条常显（44.53）；`68a7d4f` / `f1d1484` / `2b11fda` / `cdf2854` 歌手页默认版式重做 + 边界 / 背景 / 回弹修复（44.54）。
+> - **已提交（2026-12-29，本地 main，未 push）**：vsync `9586709`（44.47）、ui81 队列 `bd5963e`（44.48）、ui82 在线歌词 `9588a70`（44.49）；44.55 的真机复测即基于含这三组改动的测试包。
+> - **全量单测**：**190 例 = 188 通过 + 2 跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`，真实 NAS 凭据未配）+ 0 失败 / 0 错误（2026-12-28 22:13，40 个测试类）。
+> - **记录范围**：阶段一～四十三 + 44.1～44.56；最新五条为 44.52（色相簇取色，取代 44.50 / 44.51 的旧 `backdropColor` / 同源同色方案，真机视觉复验未找到记录）、44.53（暂停时控制条常显）、44.54（歌手页版式重做 + 边界 / 背景 / 回弹修复）、44.55（2026-12-29 vsync / 队列 / 歌词真机复测）、44.56（2026-12-29 歌手页背景「模糊 → 清晰」过渡修复）。
+>
 > 说明：本报告只记录**实际执行过**的测试与观察到的现象；未验证项单独列出，不视为通过。
-> 共 **阶段一～四十三 + 44.1～44.44**（按时间顺序，详见各节；部分用例编号跨阶段追加）：0.1.0 功能链路真机验证（D-01～D-18）→ 界面复刻逐页核对 → 播放页功能轮 → 回声台版播放页 / 登录页（E / F，历史）→ 飞牛官方登录页（G）→ 正在播放空态页与顶栏图标（H）→ 首页五卡 / 横向行 / 顶栏（I–M、Q）→ 聚焦裁切（N）→ 焦点回归（O）→ 资料库返回分层（P）→ 搜索（R）→ 对比度（S）→ 排序（T）→ 裁切与圆角（U–X）→ 设置（Y）→ 帧率与 release（Z）→ 专辑页滚动 / 在线逐字歌词 / 歌词对齐（AA–AC）→ 交互改版与帧率复测（AD–AK）→ 播放重绘与歌词整句（BA–BD）→ 资料库默认分区与返回（CA–CC）→ 设置页焦点与换卡抖动（DA–DB）→ 专辑介绍（EA–EC）→ 滚动性能（FA–FB）→ 封面流两段式返回（GA）→ 曲目行对齐参考图（HA）→ 资料库艺人网格聚焦放大（IA）→ 资料库详情返回滚动还原（JA）→ 资料库歌曲页按 p2 复刻（KA）→ 资料库艺人 / 专辑页排序钮换新版（LA）→ 资料库左栏与顶栏高亮唯一（MA）→ 应用图标圆角适配（NA）→ 资料库艺人页滚动模型 + 顶部渐隐（OA）→ 资料库「专辑」「歌曲」页滚动模型 + 顶部渐隐（PA / SA）→ 资料库「最近添加」「播放列表」页滚动模型 + 顶部渐隐（RE / PL）→ 1:1 复刻 Xbox 版 Apple Music（播放页 / 专辑页 / 过渡页 / 全 App SF Pro / 取消英文拉伸 / 歌词加粗 / 封面阴影；XB）→ 2026-12-20 晚续 44.1～44.7（XB-14～XB-20：歌词切行滚动 / 圆钮 Ø70 + 新图标 / 图标再放大 15% / 全 App SF Pro / 英文歌词字号字距 +5% / 歌手 500 / 移除苹方）→ 2026-12-20 深夜 44.8（XB-21～XB-28：专辑详情封面圆角阴影（顶栏气泡风格、左侧无、削弱 60%）/ 播放页封面无阴影 / 播放页动态波形框 / 歌名组下移 10px）→ 2026-12-21 凌晨 44.9（XB-29～XB-33：专辑详情胶囊阴影改顶栏气泡风格 / 当前播放行 3 条动态波形）→ 2026-12-21 凌晨 44.10（XB-34～XB-38：Taylor Swift 新专辑歌词修复：网易云 YRC → 酷狗 KRC 兜底 / 去 `(feat. …)` 搜索 + tlyric 译文 / LRC 回落非当前行 28% 白）→ 2026-12-21 上午 44.11（XB-39～XB-42：剔除歌词制作信息行 / YRC 译文改用 ytlrc / 超长单音节换行）→ 2026-12-21 上午 44.12（XB-43～XB-45：专辑曲目选中胶囊阴影改 CSS 5 层风格、方案 B 近似，两侧与圆角均有阴影）→ 2026-12-21 上午 44.13（XB-46～XB-47：胶囊阴影微调，第 1 层 `0 12px 16px -12px / .32`，支持 CSS spread）→ 2026-12-21 上午 44.14（XB-48～XB-50：专辑大封面阴影改 CSS 5 层风格，含左侧阴影）→ 2026-12-21 上午 44.15（XB-51：封面圆角 10 → 28，按用户叠图实测 R≈28）→ 2026-12-21 上午 44.16（XB-52：封面阴影再调，第 1 层 -28px、第 5 层 alpha 0）→ 2026-12-21 上午 44.17（XB-53：顶栏文字普通 500 / 激活 600）→ 2026-12-21 上午 44.18（XB-54：顶栏气泡项 700 + CJK 0.8px 补粗描边）→ 2026-12-21 上午 44.19（XB-55：气泡项 700 → 650、描边 0.8 → 0.4px）→ 2026-12-21 上午 44.20（XB-56：专辑播放胶囊三角改用 `播放按钮.png`，26dp 白色 tint）→ 2026-12-21 上午 44.21（XB-57：曲目选中行「▶」也改用 `播放按钮.png`，30dp 随文字色）→ 2026-12-21 上午 44.22（XB-58：曲目选中行「▶」30dp → 24dp）→ 2026-12-21 下午 44.23（XB-59：标签歌词客户端接入，服务端优先 A：preferred/source 候选 + YRC/KRC/LRC 自动识别 + 相对词时间兼容 + 在线仅兜底；单测 97 例）→ 2026-12-21 下午 44.24（XB-60：资料库换排滚动缓动定稿：`tween(300ms, CubicBezierEasing(0.4, 1, 0, 1))`、锚点 0.5；单测 97 例）→ 2026-12-21 晚 44.25（XB-61：LRC 回落非当前行空心回归修复；单测 99 例）→ 2026-12-21 晚 44.26（XB-62：恢复服务端 LRC 歌曲的在线逐字歌词与辉光，混合方案 C；单测 104 例）→ 2026-12-21 晚 44.27（XB-63：专辑详情页 CSS 阴影预烘焙，修复上下滚动 / 选曲卡顿；单测 104 例）→ 2026-12-21 晚 44.28（XB-64：专辑当前播放行 3 条动态波形高度 -30%；单测 104 例）→ 2026-12-21 晚 44.29（XB-65：顶栏字重只跟随白色气泡并随滑块 240ms 同步过渡；当前页白字不再加粗；单测 104 例）→ 2026-12-21 晚 44.30（XB-66：顶栏颜色 / 图标也只跟随白色气泡，当前页不再白字高亮、气泡外一律默认暗灰；单测 104 例）→ 2026-12-21 晚 44.31（XB-67：短专辑「更多{歌手}的作品」标题 / 卡片不再被固定封面遮住；单测 104 例）→ 2026-12-22 上午 44.32（XB-68：歌手页从专辑返回还原滚动位置与专辑卡焦点（最新发行 / 代表专辑 / 底部专辑行；经播放页逐级返回同样还原）；单测 104 例）；→ 2026-12-22 下午 44.33（TT-01：Apple Music TTML 逐字歌词；当时单测 110 例）→ 2026-12-22 晚 44.34（TT-02：TTML 对唱左右对齐 + iTunesMetadata 译文；单测 114 例）→ 2026-12-22 深夜 44.35（TT-03：2 人 + 合唱 group 仍分左右）→ 44.36（XB-69：播放页歌词右缘 / 歌名 / 歌手对齐 + 超长歌名渐隐；单测 122 例）→ 2026-12-23 晚 44.37（XB-70：右下角控件对齐新版 Apple Music、翻译开关、增益弹层、图标 1:1 抗锯齿；单测 123 例）→ 2026-12-23～24 44.38～44.44（XB-71～XB-77：播放页焦点 / 开关 / 左列平移 / 队列焦点、图标 P0+P1、进入播放页去遮罩、翻译开关样式、队列选曲性能、专辑过渡页；单测 127 例）；当前正式包 ui64。
+> 历史：阶段一～四十三（功能链路 D-01～D-18 → 界面复刻 → 播放页 / 登录页 / 首页 / 资料库 / 设置 / 搜索 / 专辑过渡页 → 1:1 复刻 Xbox 版 Apple Music，§2～§44）与 44.1～44.51（2026-12-20～2026-12-26，含 ui75～ui80、44.47 vsync、44.48 ui81、44.49 ui82、44.50 / 44.51 过渡页取色）按时间顺序保留在下方各节，头部不再展开。
 
 ## 1. 测试环境
 
@@ -2051,6 +2058,8 @@ adb shell input tap 200 950   # 触摸（仅模拟器调试用）
 
 ### 44.32 2026-12-22 上午：歌手页从专辑返回还原滚动位置与专辑卡焦点（XB-68）
 
+> **2026-12-28 后布局变化注记**：歌手页默认版式重做后，「最新发行」区块已移除，相关入口不再存在（旧快照里的 `ArtistAlbumEntry.Latest` 无目标，按消费处理）；「代表专辑 / 底部专辑横排」的返回还原机制仍保留。以下为 2026-12-22 当时布局的真机记录，保留不改。
+
 用户反馈：在歌手详情页最下面的「专辑」横排点开专辑，返回时直接回到歌手页顶部（列表位置和焦点都丢了）。确认口径：覆盖艺人页所有专辑入口（最新发行 / 代表专辑 / 底部专辑横排）；精确还原（纵向位置、底部横排横向位置、焦点回到点开的专辑卡）；经播放页或其他专辑逐级返回时同样还原。
 
 - 根因：`ArtistScreen` 只在从播放页返回时用 `PlayerReturn` 还原滚动与歌曲卡焦点；从专辑页返回时页面整体重建，`LazyColumn` 回顶、底部 `LazyRow` 回到开头，焦点落回默认项。`openAlbum` 不记艺人页快照，`back()` 直接恢复 `Overlay.Artist`。
@@ -2308,6 +2317,300 @@ adb shell input tap 200 950   # 触摸（仅模拟器调试用）
 
 ---
 
+### 44.47 2026-12-26：播放页 60fps 根因：快应用透明悬浮窗 / 位置与波形接 vsync
+
+**用户需求**：播放页 / 歌词达到 60fps（可接受 50 多帧），只在意效果、不担心功耗；允许接入 vsync 帧驱动，**明确禁止改动歌词辉光模糊与逐字歌词效果**。本轮另将「默认多开子 agent」写入 `AGENTS.md`，实际并行开 3 个子 agent：`frame-probe`（真机帧率 / 悬浮窗诊断）、`vsync-review`（静态审查）、`lyric-perf-analysis`（保效果渲染分析）。
+
+**根因与证据**（小米电视 S Mini LED 85"，release + AOT，1920×1080@60Hz，10s `dumpsys gfxinfo`；无输入、播放中、控制条隐藏）
+
+| 条件 | 包 | 帧数 / 10s | fps | jank | HWC 全屏层 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 悬浮窗在 | vsync 测试包 | 521–524 | 52.1–52.4 | 11.4–15.6% | CLIENT | — |
+| 悬浮窗停 | vsync 测试包 | 602–603 | 60.2–60.3 | 0.17–0.33% | DEVICE | `SurfaceFlinger --latency` 中位 16.67ms / p90 16.92ms / max 17.27ms |
+| 悬浮窗停 | 官方 0.1.2（`delay(16)`） | 601 | 60.1 | 0.33% | — | CPU p50 14ms |
+| 悬浮窗停 | vsync 测试包，同曲《珊瑚海》 | 602 | 60.2 | 0.17% | — | CPU p50 14ms |
+| 悬浮窗停 | vsync 测试包，逐字 + 译文长句《今天你要嫁给我》 | 603 | 60.3 | 0.17% | — | CPU p50 26ms；歌词效果无需改动 |
+
+- 悬浮窗在时帧调度高度确定：`6×16.7ms + 1×33.3ms`（约 6/7 vsync ≈ 51.4fps），首页 / 资料库顶栏动画同样受影响；停掉后 `IntendedVsync` 主要 16.7ms，该节奏消失。
+- 根因：`com.miui.hybrid.tv`（快应用服务框架，SYSTEM + UPDATED_SYSTEM_APP，uid 10023，进程 `:Launcher0`，pid 4920）的**完全透明悬浮窗**（`APPLICATION_OVERLAY`，520×200 @ (1370,30)）。它在顶层使飞牛音乐全屏层在 SurfaceFlinger 中只能走 `CLIENT`（GPU 合成），无法走 HWC `DEVICE`；force-stop 后恢复 `DEVICE`，播放页从约 52fps 恢复到 60.2fps。
+- 出现时间：usage stats 显示 2026-12-25 17:33:00 `com.miui.hybrid.loading.TranslucentLoadingActivity$Launcher0` 曾 RESUMED，随后停止但窗口残留；不是开机自启。
+
+**排除项**：显示 60.000004Hz / VSYNC 16666666ns / 无 frame rate override；动画缩放 0.5 / 1.0 / 0.0 都约 52fps（测后恢复 0.5）；热状态 0、CPU 已 1.39GHz 上限；battery saver off；无 screenrecord / media_projection；KeepFrames `InfiniteTransition` 也不是原因；MEMC=3、HomeGuard 无障碍未改；不是 `delay(16)` 造成；ui52（2026-12-22）历史 60.25fps 记录早于该悬浮窗。
+
+**代码与测试**（版本 0.1.2 / versionCode 3 / ui80；源码改动**未提交**）
+
+- 新增 `fnmusictv/app/src/main/java/cn/fnnas/fnmusictv/ui/FramePacing.kt`：`awaitNextFrame()`，release 走 `withFrameNanos`，debug 保留 16ms 定时以兼容 Robolectric（并注明 52fps 真因是电视悬浮窗）。
+- `ui/player/SmoothPosition.kt`：播放中每个 vsync 更新位置，`LaunchedEffect(identity, durationMs, isPlaying)`；暂停不跑帧循环、恢复重新起锚；内部仍用 `SystemClock.uptimeMillis()` 计算时间。
+- `ui/components/PlayingWaveform.kt`：播放 / 收回都改用 `awaitNextFrame()`。
+- 未改 `PlayerLyrics` / `KaraokeLineText` / 辉光 / 模糊 / 逐字 / 翻译 / 版式。
+- vsync 不是达到 60fps 的必要条件：悬浮窗停后官方 0.1.2（`delay(16)`）601 帧 / 60.1fps / jank 0.33%，vsync 测试包同曲 602 帧 / 60.2fps / jank 0.17%（两者 CPU p50 均 14ms）；逐字 + 译文长句《今天你要嫁给我》603 帧 / 60.3fps / jank 0.17% / p50 26ms，无需改动歌词效果。
+- `:app:testDebugUnitTest` **169 例 = 167 通过 + 2 跳过（真实 NAS 冒烟）+ 0 失败**；release 构建通过。
+- 测试包 `_work/apk/fnmusictv-0.1.2-vsync-test-2026-12-26.apk`，SHA-256 `53d9946829211e27fe4081c75b266dc7140dfc76f3bae591d8358d826372670c`（release / 0.1.2 / versionCode 3，已安装 + AOT）。
+
+**最终电视状态 / 恢复**
+
+- 电视 `192.168.6.182:5555`：播放页播放中（周杰伦《珊瑚海 (feat. 梁心颐)》，之后可能自然切歌），歌词开、控制条隐藏；已装 vsync 测试包；`com.miui.hybrid.tv` 保持停止（窗口 / 进程 / service 均空）；`animator_duration_scale=0.5`、`SAVE_MEMC_VALUE=3`、HomeGuard 无障碍原样。
+- force-stop 后 30+ 分钟无自动重启；`am startservice` 从后台拉起受 Android 14 限制（`app is in background uid null`）；「打开快应用」可能再次拉起残留，复发时重复 force-stop；重启电视预计可清残留（未实际重启验证）。
+- 关闭 / 核对悬浮窗：
+
+```bash
+adb -s 192.168.6.182:5555 shell am force-stop com.miui.hybrid.tv
+adb -s 192.168.6.182:5555 shell "pidof com.miui.hybrid.tv; dumpsys window windows | grep -c com.miui.hybrid.tv"   # 0 / 0
+```
+
+- 不要用 `pm disable-user` 永久禁用该包（它是快应用运行框架，禁用后快应用功能不可用）；当前只是停掉残留窗口。
+
+**用户确认（2026-12-26）**：用户复测后反馈「我测试没什么问题了」。
+
+**交接 / 索引**：[`handoff-session-lyric-vsync-2026-12-26.md`](../.dsh-handoff/handoff-session-lyric-vsync-2026-12-26.md)；`CHANGELOG.md` 已有未发布条目，`README.md` 已知问题已加 P0 一行（指向本节）。
+
+---
+
+### 44.48 2026-12-26：ui81 队列封面流固定槽 + 全局焦点进度（过渡重叠 / 首帧跳变 / 卡顿）
+
+**用户反馈**：手机慢动作录像看播放页右下角播放列表左右滚动时「有一点重叠」，而且现在卡卡的。
+
+**根因**
+
+- **几何（重叠）**：ui79 后焦点槽宽按最终态 588 / 540 立即切换、视觉缩放仍走 spring。焦点切换过渡帧里旧聚焦封面仍按 1.09×（588.6px）绘制，却已落入 540 槽；在反行进方向，旧聚焦槽与邻 540 槽中心距 540+16 = **556**，半宽和 294.3+270 = **564.3** → 重叠约 **8.3px**（16.7ms 约 6.4px、33.3ms 约 2.3px，约 41.5ms 后消失）。快速连按 / 反向时多个旧焦点同时处于该状态，理论最多约 **32.6px**。与封面加载无关（MockData 占位色块同样复现）。
+- **卡顿 / 跳变**：ui80 在 `SideEffect` 里调 `reanchorBeforeFocusChange`（`requestScrollToItem` 重锚）并等待旧动画取消，每次左切多约 1 帧、左右手感不一致；槽宽立即切换又保留了 **24px 首帧跳变**；滚动 spring（默认 1500）、视觉缩放 spring（700, 0.75）互不同步。
+- **多余布局**：旧实现每按一次要改槽宽并重新测量；若把平移 / 标签下移放 `.offset {}` 或 `drawWithContent`，又会每帧重排或重录内容。
+
+**修法**（`ui/player/PlayerQueueFlow.kt`）
+
+- 所有槽宽固定 **540**、间距固定 **16**，`contentPadding` 690；`animateScrollToItem(target)` 的目标 offset 不再随焦点变化。
+- 全局连续焦点位置 `focusPosition`（`Animatable`，初值 = 当前浏览项；spring damping 0.75 / stiffness 700）。对每个条目：平移 = `24 × clamp(i − f, −1, 1)`，缩放 = `1 + 0.09 × clamp(1 − |i − f|, 0, 1)`；相邻项间隙恒 ≈ **15.7px**（540×1.09 = 588.6 比 588 多 0.6），任意中断 / 快速反向都不会压住。
+- 平移与标签下移改用 `graphicsLayer` 层属性（取代槽宽重排 / `.offset{}`），不每帧重排、不重录文字 / 封面。
+- 删除 `reanchorBeforeFocusChange` / `waitForScrollCancelRef` 及 `SideEffect`；左右翻页统一走 `animateScrollToItem`，不再分左右策略。
+- 返回归位 `snapScroll`：滚动仍瞬时居中，同时 `focusPosition.snapTo(target)`（缩放与平移同帧到位）；首次进场同理不产生跳变。
+- 方向键事件里预取前进方向 2 张封面（URL `FnHttp.coverUrl(..., 1000)` + `COVER_TARGET_PX = 640`，与 `Cover` 同一缓存 key；事件回调不触发重组）。
+
+**回归测试**
+
+- 新增 `PlayerQueueOverlapTest`（Robolectric + Compose test clock，真实渲染到白底，y=260 扫描）：单段宽 ≤610 判重叠、停稳间隙 12–20、焦点段中心 960±2；覆盖初始、6 次左右切换（每步 50 帧）、3 帧反向、32ms 5→5 连按、`snapScroll` 归位。已验证旧实现失败（转到 5 第 1 帧出现 110..1230、1121px 合并段），新实现通过。
+- `PlayerQueueReboundGuardTest` 6 例改为断言槽宽恒 540、首帧所有可见项不反向、目标单调 / 不越中 / 精确居中、连按中间步推进；`PlayerQueueFlowTest` 1 例保留。
+- 全量 `:app:testDebugUnitTest`：**170 例 = 168 通过 + 2 跳过（真实 NAS 冒烟）+ 0 失败**。
+
+**真机**（小米电视 S Mini LED 85"，1920×1080@60Hz，release + AOT，`com.miui.hybrid.tv` 保持停止、HWC DEVICE）
+
+- 测试包 `_work/apk/fnmusictv-0.1.2-queue-flow-test-2026-12-26.apk`（release、versionName 0.1.2、versionCode 3；24,452,499 bytes；SHA-256 `121b0f4ddcbbe49e6b7f872a06266428b7528ef6f354e67d94075fed9cfdcde4`）；已安装同一 SHA 并 AOT `status=speed`。
+- 慢速序列 5→+5←（0.6s 间隔，队列「为你精选」）：`gfxinfo` total 585 帧、janky 1（0.17%）、Slow UI 0、Slow draw 1；停稳截图 `final2-after-5r5l.png` 焦点封面中心 960、相邻视觉间隙约 16px。
+- 快速序列 5→+5←（连续 `input keyevent`，无间隔 sleep）：total 163 帧、janky 6（3.68%）、Slow UI 6、Slow draw 5；相对旧实现不再有 8.3–32.6px 重叠（像素单测覆盖）；快速连按仍有少量 33ms 帧。
+- 按键走查：队列初开当前曲居中（`final-queue2.png`）；→×3 后第 4 首居中（`final-queue-right3.png`）；返回第一下瞬时回当前曲并居中（`final-queue-back1.png`）；第二下回播放页、焦点落队列按钮（`final-queue-back2.png`）。
+- 设备侧未做 120/240fps 手机慢动作复录（只有 60fps screenrecord），请用户用手机慢动作复验过渡帧。
+- **电视状态**：播放页队列封面流打开（「为你精选」、当前曲 Express 999，播放中）；测试包 SHA 同上。**未提交、未发版**；`dist/` 正式包仍为 0.1.2 / ui80（`e3bd0ba8…f41926`）；前一轮 vsync 改动仍未提交。本测试包同时包含前一轮未发布的 vsync 改动（`FramePacing.kt` 等）。
+- 交接：[`handoff-session-queue-geometry-2026-12-26.md`](../.dsh-handoff/handoff-session-queue-geometry-2026-12-26.md)。
+
+---
+
+### 44.49 2026-12-26：在线歌词脚本校验（韩文 / 日文）与酷狗候选选择（防中文空耳）
+
+**背景 / 问题**
+
+- SISTAR《바빠》（《Give It To Me》第 4 首）在电视端显示中文「空耳」歌词；服务端 `LYRICS` 是正确 Apple TTML（韩文原文 + `zh-Hans` 译文），曲库 `lyric/list` 也只有这一条正确候选。问题在 TV 端在线歌词（酷狗 KRC）覆盖了服务端行级歌词。
+- 日文歌存在同类路径：服务端只有行级日文、在线源命中中文空耳 / 无假名歌词时，旧的混合优先级也会用在线覆盖服务端。
+
+**根因 / 数据**
+
+- 酷狗歌词候选原选择顺序是「时长差最小 → score 降序」。独立查询 `SISTAR - 바빠 (Bad Boy)`（`duration=211504`，hash `57405D76…`）返回 20 个候选：
+  - `22838694`：duration 211462（差 42ms），**score 60**，韩文原词；
+  - `15920686`（排第 20）：duration 211513（差 9ms），**score 10**，中文空耳。
+  旧逻辑选中空耳；新逻辑先筛 ±5s、再按 score 降序、时长差升序，选中 `22838694`。
+- 日文不能只检查汉字（与中文重叠），必须检查假名：服务端有平/片假名而在线歌词无假名时视为错配。`hasKana` 覆盖 `U+3040..U+30FF`、`U+31F0..U+31FF`、`U+FF66..U+FF9D`。
+
+**修法**（`data/OnlineLyrics.kt`）
+
+- 新增 `chooseKugouLyricCandidate()`：先保留 duration 与目标差 ≤ 5s 的候选（无相近候选时退回全量），再按 score 降序、时长差升序；`KugouLyricCandidate` 由 `private` 改 `internal` 供单测。
+- `chooseLyrics()` 增加 `isScriptMismatched()`：服务端有韩文而在线无韩文（`hasHangul`），或服务端有假名而在线无假名（`hasKana`）时，不使用在线逐字歌词，保留服务端；其余维持原有混合 C 优先级（服务端逐字 > 在线逐字（若脚本一致）> 服务端行级 > 在线）。
+
+**单测**
+
+- `LyricsSourcePriorityTest` 5 → **9 例**：新增 `serverKoreanLyricsStayOverOnlinePhoneticLyrics`、`kugouCandidatePrefersHigherScoreOverCloserDuration`、`serverJapaneseLyricsStayOverOnlinePhoneticLyrics`、`japaneseKanaOnlineStillUpgradesLineLevelServer`。
+- 全量 `:app:testDebugUnitTest`：**174 例 = 172 通过 + 2 跳过（真实 NAS 冒烟）+ 0 失败**。
+
+**测试歌曲：Vaundy《踊り子》**
+
+- 本机曲库文件：`/vol2/1000/intel/music/Vaundy - 踊り子.flac`（230.1s；FLAC `LYRICS` 标签是日文原文 + 中文译文行级 LRC）。
+- 独立查询：Kugou 歌曲搜索命中 `Vaundy - 踊り子`（230s），歌词候选 10 个；最高 score 候选 `312203000`（230000ms，score 60）含 534 个假名，其他候选也都有假名；未出现中文空耳候选。网易云搜索到 `1888864514`，无 YRC，只有行级 LRC + 正确 tlyric。
+- 真机：搜索 Vaundy → 歌手页 → 播放《踊り子》；播放页显示日文原文 + 中文译文，无空耳（`_work/queue-opt/jp-player-3.png`）。该曲验证的是「正确的日文假名在线歌词仍可升级、没有被误拦」；「无假名中文空耳被拒绝」由同歌第一句的 `serverJapaneseLyricsStayOverOnlinePhoneticLyrics` 单测覆盖。
+- 本轮未对 SISTAR《바빠》另做真机复测。
+
+**产物 / 状态**
+
+- 测试包 `_work/apk/fnmusictv-0.1.2-lyric-jp-fix-2026-12-26.apk`（release、versionCode 3 / versionName 0.1.2，24,452,499 bytes，SHA-256 `d3db90acb07a95122488c9779e9b24239f0da2dcdc564455db79f7c1ab2e4a3e`）；已装电视并 AOT。
+- 该包同时包含前序未提交的 queue-flow（ui81）与 vsync 改动。
+- **未提交、未发版**；`dist/` 正式包仍是 0.1.2 / ui80。
+- 交接：[`handoff-session-lyric-script-2026-12-26.md`](../.dsh-handoff/handoff-session-lyric-script-2026-12-26.md)。原「下歌会话」的整理：[`_work/lyric-kugou-fix-2026-12-26.md`](../_work/lyric-kugou-fix-2026-12-26.md)（韩文部分）。
+
+### 44.50 2026-12-26：打开专辑过渡页背景压暗（白 / 亮封面不再白底白字 / 晃眼）
+
+> **状态注记（2026-12-28 补）**：本节记录的是 2026-12-26 当轮的 `backdropColor` 暗暖褐取色方案，**已被 2026-12-28 的 `a3f87f3`「色相簇并保留色相」方案取代**（见 44.52）；取色代码已于 `a3f87f3` 本地提交，**不再是「源码未提交」**。以下真机数字与 177 例口径均为当时实测，保留不改。
+
+**用户反馈**
+
+- 打开专辑时的全屏专辑名展示底色明度太高，晃眼睛；白色专辑封面有时会变成白色背景 + 白色文字，可读性差。
+
+**根因**
+
+- `AlbumSplash` 直接用 `ArtworkTone.themeColor` 的封面主色铺满整屏，未做任何压暗；封面为白色 / 浅色时主色接近白色，而居中专辑名是固定 72sp 白色，于是出现白底白字与整屏发亮。专辑详情页本来已有压暗逻辑，过渡页没有复用。
+
+**修法**
+
+- 把专辑详情页的 `albumBackdropColor` 抽到 `ui/components/ArtworkTone.kt` 的 `backdropColor`（向 `#6B5646` 混 55% → S 0.16–0.30 / V 0.28–0.36；兜底 `AlbumBackdropFallback = #574A3E`），专辑详情页 `AlbumScreen.kt` 与过渡页 `AlbumSplash.kt` 共用。
+- `AlbumSplash` 背景改为 `splash.tint?.let(ArtworkTone::backdropColor) ?: ArtworkTone.AlbumBackdropFallback`；标题仍为 72sp Bold 白，时间轴、淡入淡出、5s 兜底、返回清除、不消费按键等行为不变。
+
+**验证**
+
+- 单测：新增 `AlbumBackdropColorTest` 3 例（白封面不发白且白字对比度 ≥ 7:1、浅黄 / 浅粉 / 浅蓝 / 亮红 / 亮绿均被压到暗色、兜底底色可读）；全量 `:app:testDebugUnitTest` **177 例 = 175 通过 + 2 跳过（真实 NAS 冒烟）+ 0 失败**。
+- 真机（1920×1080 小米电视，release + AOT）：资料库 → 专辑：
+  - 亮粉封面《讨好自己》：过渡页纯色 `#5C4047`、详情页 `#5B3F46`，白字清晰（`_work/tv-shots/album-splash/06-splash-pink.png` / `07-detail-pink.png`）；
+  - 白 / 浅色封面《迷 (Remastered 2019)》：过渡页 `#5C524D`、详情页 `#5B514C`，不再白底白字（`12-splash-white.png` / `13-detail-white.png`）；
+  - 过渡页与详情页背景色基本一致，淡出无跳色。
+- 测试包：`_work/apk/fnmusictv-0.1.2-album-splash-tone-2026-12-26.apk`（release、versionCode 3 / versionName 0.1.2，24,452,499 bytes，SHA-256 `0c99902c66e889a95380ef8c9feddcba26bc35783291f5e70590923eab5662d3`）；包含前序未提交的 vsync / ui81 / ui82 改动；已装电视并 AOT。
+- **未提交、未发版**（2026-12-26 当时状态；取色代码后于 2026-12-28 以 `a3f87f3` 提交并改为色相簇方案，见 44.52）；`dist/` 正式包仍是 0.1.2 / ui80。
+- 交接：[`handoff-session-album-splash-tone-2026-12-26.md`](../.dsh-handoff/handoff-session-album-splash-tone-2026-12-26.md)。
+
+### 44.51 2026-12-26：过渡页与专辑详情页统一取色（永远同色）
+
+> **状态注记（2026-12-28 补）**：本节记录的是 2026-12-26 当轮的「`albumBackdropColor` 同源取色 + 同一个纵向渐变」方案；**取色算法已由 2026-12-28 的 `a3f87f3`「色相簇并保留色相」取代**（见 44.52）；取色代码已于 `a3f87f3` 本地提交，**不再是「源码未提交」**。同源封面尺寸 / 缓存键（1000px / 740）与同一纵向渐变仍沿用；以下真机状态（当时未做视觉复验）保留不改。
+
+**用户要求**
+
+- 「我希望过渡页和详情页永远同色。」44.50 后发现《完美世界》在电视上过渡页 `#473E35`、详情页 `#5B524C` 不同色；44.50 记录里「背景色基本一致」只对白封面 / 亮粉封面成立。
+
+**根因**
+
+- 过渡页请求 `size=96`、解码目标 96（1200→75×75）；详情页请求 `size=1000`、解码目标 740（1200→600×600）。同一张封面在 32×32 直方图里，不同尺寸会选中不同的色块（白边 vs 深色主体）。
+- 另外过渡页是纯色，详情页是顶部原色 + 底部暗 10% 的纵向渐变。
+
+**修法**
+
+- `ArtworkTone` 新增 `albumBackdropColor(bitmap)`（主色 / 亮部平均色 → 压暗）和 `albumBackdropBrush(color)`（顶部原色、底部暗 10% 的纵向渐变）；过渡页与详情页共用。
+- `AlbumMetrics.COVER_URL_SIZE = 1000`；过渡页取色与专辑详情页封面 / 背景统一用 `size=1000` + `COVER_TARGET_PX = 740`，共用 `CoverLoader` 缓存键。
+- `AppViewModel.openAlbum` 的 `AlbumSplash.tint` 直接存最终整屏底色；若摘要与详情的封面 id 不一致，详情返回后用详情封面再取一次（请求序号防过期）。`AlbumSplash` 不再二次压暗，背景改为与详情页相同的纵向渐变。
+- 过渡页 `tint` 语义从「封面主色」改为「最终整屏底色」；取不到时兜底 `#574A3E`。
+
+**验证**
+
+- 全量 `:app:testDebugUnitTest`：**177 例 = 175 通过 + 2 跳过（真实 NAS 冒烟）+ 0 失败**。
+- 测试包：`_work/apk/fnmusictv-0.1.2-album-splash-same-color-2026-12-26.apk`（release、0.1.2，24,452,499 bytes，SHA-256 `aa773e6f818aae18862ec1081f1021fac0a67ee43bc3dd06d867c1551174a158`）；已装电视并 AOT。
+- **真机视觉复验未做**：安装时电视正在播放别的 App，未再操作电视；需打开《完美世界》等封面确认两处底色一致。
+- **未提交、未发版**（2026-12-26 当时状态；取色代码后于 2026-12-28 以 `a3f87f3` 提交并改为色相簇方案，见 44.52）；`dist/` 正式包仍是 0.1.2 / ui80。
+- 交接：[`handoff-session-album-splash-same-color-2026-12-26.md`](../.dsh-handoff/handoff-session-album-splash-same-color-2026-12-26.md)。
+
+### 44.52 2026-12-28：专辑过渡页 / 详情页取色改为「色相簇并保留色相」（`a3f87f3`；取代 44.50 / 44.51）
+
+**状态**：已提交本地 main `a3f87f3`（2026-12-28 15:41，未 push），**不再是「源码未提交」**。本节取代 44.50 的 `backdropColor`（向暖褐混 55% 压暗）与 44.51 的「`albumBackdropColor` 同源取色 + 同色渐变」；44.50 / 44.51 的旧真机数字只作历史，不代表当前效果。正式包仍 0.1.2 / ui80，未发新版。
+
+**当前实现**（`ui/components/ArtworkTone.kt`、`ui/screens/AlbumScreen.kt`、`ui/screens/AlbumSplash.kt`、`ui/AppViewModel.kt`、`ui/screens/PlaylistScreen.kt`）
+
+- 32×32 采样，先剔除白 / 黑 / 灰（低彩）像素；按 **15° 色相 × 3 个明度档**聚合为色相簇，不再只看单个 RGB 桶。
+- 彩色候选按「面积 × 平均饱和度^1.5 × 平均明度^0.25 × 色相偏好」加权；色相偏好红 / 黄 / 绿 / 粉较高，橙 / 棕 / 肤色明显降权。
+- 选中主簇后**保留色相压暗**：与暖褐锚点混 10%（低饱和黄 / 橄榄色混 5%），再限制饱和度 / 明度区间并把 HSV 的 S、V 各 ×1.2。
+- 灰阶封面或强彩像素不足 4% 时走中性兜底 `AlbumBackdropFallback = #5C5853`（旧方案兜底为暖褐 `#574A3E`）。
+- 过渡页与详情页共用同一结果：都用 `AlbumMetrics.COVER_URL_SIZE = 1000` / `COVER_TARGET_PX = 740` 的同一张封面与 `CoverLoader` 缓存键、同一个 `ArtworkTone.albumBackdropColor`；背景仍为顶部原色 → 底部暗 10% 的纵向渐变（`albumBackdropBrush`）。
+- `AlbumSplash.tint` 直接存最终整屏底色；若摘要与详情的封面 id 不一致，详情返回后用详情封面再取一次（请求序号防过期）；取不到时兜底 `#5C5853`。
+
+**测试**
+
+- `AlbumBackdropColorTest` **9 例**（较 44.50 的 3 例扩充）：白 / 灰封面走中性底（`whiteAndGrayCoversUseNeutralBackdrop`）、白底中的彩色不被白抢（`whiteBackgroundIsNotPickedWhenAColorIsPresent`）、高饱和天蓝胜过橄榄（`highSaturationSkyBlueBeatsOliveField`）、肤色让位青色（`skinToneIsDownweightedInFavorOfTeal`）、强彩不足保持中性（`strongColorThresholdKeepsMostlyNeutralCoverNeutral`）、透明像素不计数（`transparentPixelsAreNotCounted`）、低饱和黄保留更多黄（`lowSaturationYellowKeepsMoreYellow`）、亮封面可读不发亮（`brightCoversStayReadableAndNotTooLight`）、兜底底色够暗（`fallbackBackdropIsDarkEnoughForWhiteTitle`）。
+- 全量当前 `:app:testDebugUnitTest`：**190 例 = 188 通过 + 2 跳过（真实 NAS 冒烟）+ 0 失败 / 0 错误**（2026-12-28 22:13，40 个测试类）；`a3f87f3` 提交时记为 183 例 = 181 通过 + 2 跳过。
+
+**真机视觉复验**
+
+- **未找到记录**。`a3f87f3` 之后（含 2026-12-29 的 44.55）没有针对色相簇取色的真机截图 / 录屏 / 报告；「过渡页与详情页同色、白封面不发白」当前只有源码、commit 与单测佐证，**未真机复验**。44.50 / 44.51 的旧取色真机值（`#5C524D` / `#5B514C` 等）不能当作当前效果。
+- 另存在测试包 `_work/apk/fnmusictv-0.1.2-album-color-2026-12-28.apk`（2026-12-28 15:47 构建，SHA-256 `ef877dc3…31e6`），但同样未找到安装后的真机截图 / 报告 / 日志。
+- 待办：打开白 / 亮封面与《完美世界》等彩封面，对比过渡页与详情页底色是否一致、文字是否可读。
+
+**产物 / 状态**：最新测试包见 44.56（`_work/apk/fnmusictv-0.1.2-artist-fade-2026-12-29.apk`，SHA-256 `b472730f…326b21`，含全部已提交与未提交改动）；`dist/` 正式包仍 0.1.2 / ui80（`e3bd0ba8…f41926`）。
+
+### 44.53 2026-12-28：播放页暂停时底部控制条常显（`b0fb185` / `b6bbbe5`）
+
+**状态**：`b0fb185`（2026-12-28 16:12）实现、`b6bbbe5`（16:14）补离线回归；均已本地 main 提交，未 push。正式包仍 0.1.2 / ui80，未发新版。
+
+**行为**
+
+- 暂停时（包括进入播放页时尚未播放）底部控制条立即展开并常显，不再按 5s 无操作自动收起；播放结束 / 媒体键等外部暂停也走同一路径。
+- 恢复播放后重新按 5s 自动收起；增益胶囊仍按 3s 自动收回（暂停时到点只收增益胶囊，控制条保留）。
+- 暂停时按返回直接关闭播放页；播放中按返回仍先收起控制条（再按才关闭）。「增益胶囊 → 封面流 → 控制条 → 关闭」的既有返回分层不变。
+
+**测试**：`PlayerPauseChromeTest` **2 例**：`pausedChromeShowsImmediatelyAndStaysVisible`（暂停后 500ms 控制条已显示；继续推进 10s 仍显示）、`resumeRestoresFiveSecondAutoHide`（播放中 5s 后自动收起；暂停再恢复后重新按 5s 计时）。全量当前 190 例 = 188 通过 + 2 跳过。
+
+**真机**（`_work/apk/verify-pause/`，2026-12-28 17:53–17:56；仅截图，未找到独立文字报告）
+
+- 关键证据链：`14-reopen-player.png` → `15-paused-plus10s.png`（暂停 10s 后底部控制条、进度条、右侧圆钮与歌词 / 队列胶囊仍在）→ `16-resumed.png`（恢复播放）→ `17-resumed-after8s.png`（恢复 8s 后控制条已收起；精确 5s 边界由单测覆盖）→ `18-back-while-paused.png`（暂停按返回回首页）。
+- 播放中返回先收起控制条、增益胶囊 3s 两项目前只有源码 / 既有逻辑与单测覆盖，`verify-pause/` 未见对应截图。
+- 目录中 `06` / `07` 为播放态过程截图（`06` 控制条可见、`07` 已隐藏），`12` / `13` 与 `18` 同为首页截图；不作为暂停常显证据。
+
+### 44.54 2026-12-28：歌手页默认版式重做 + 边界 / 背景 / 回弹修复（`68a7d4f`、`f1d1484`、`2b11fda`、`cdf2854`）
+
+**状态**：2026-12-28 本地 main 提交链 `68a7d4f`（20:44 版式重做）→ `f1d1484`（21:06 遮罩跟随）→ `2b11fda`（21:48 横排边距 + 预烘焙背景）→ `cdf2854`（22:13 当前 HEAD，上翻回弹 + 代表专辑起模糊压暗）；均未 push。正式包仍 0.1.2 / ui80，未发新版。
+
+**提交链与取代关系**：**`f1d1484` 的「遮罩跟随内容滚动」已被 `cdf2854` 的「顶部固定清晰写真 + 进入代表专辑及以下切换为模糊压暗」取代，不是当前行为**；当前设计以 `cdf2854` 为准。
+
+**当前最终行为**
+
+- 标题行：`Spacer 572` + 横向 padding 80 的 Row（播放圆钮 68、艺人名 76 Bold、收藏 / 更多两个占位圆钮 68、两圆钮间距 22、右边距 80）+ `Spacer 18`；默认焦点在播放圆钮。
+- 歌曲排行：最多 **14 首**，按列优先排成 **2 行**横向滚动（每列上下两首，↑↓ 在同列切换）；气泡槽 560×112，聚焦只缩放绘制到 610×122（1.089×），行列间距 40、左边距 80、LazyRow 上下内边距 5。
+- 代表专辑：标题 x=80；两张大卡 1210×600、间距 20、左边距 60（padding 在 horizontalScroll 外层，焦点回到最左卡仍保持 60）；陶喆固定《黑色柳丁》《I'm O.K.》，其他歌手仍按 Apple Music 编辑手记逻辑。
+- 专辑：标题 x=80；LazyRow 卡片 320×320、间距 40、左右 padding 80；聚焦缩放 1.06×；横向焦点滚动改为保左右 80 安全区的「刚好露出」。
+- 背景：**固定整屏写真**（不随内容平移）。默认顶部（焦点在播放 / 歌曲排行、滚动位置 0）为清晰写真 + 静态竖向压暗渐变（顶部透明 → 底部 `0xD9`，按实际屏幕高度生成）；焦点进入「代表专辑」及以下（页面滚离顶部）时 220ms 交叉淡入到预模糊 + 整体压暗版本（低分辨率 320px、两遍盒式模糊半径 8、RGB 统一 ×0.30）；回到歌曲排行 / 顶部恢复清晰（**2026-12-29 44.56 已改为焦点区间触发 + 600ms，本机约 300ms**）。不使用 `RenderEffect` 实时模糊，预模糊位图按封面 URL 缓存。
+- 纵向焦点：焦点进入代表专辑时直接动画到最终锚点（歌曲排行第二行顶 ≈15px，代表专辑标题 + 600 高卡片完整可见）；从专辑行上翻代表专辑不再先跳到排行顶部再滑 142px 的回弹；焦点回到歌曲排行时滚回顶部。
+- 横向缺陷修复：歌曲列 / 代表专辑 / 专辑卡焦点回到最左时不再吃掉左内边距（回归 `horizontalRevealKeepsAlbumMargins`）。
+- 区块移除：歌手页的「最新发行」「热门歌曲」「音乐视频」已移除；旧 `ArtistAlbumEntry.Latest` 快照无目标，按消费处理；返回还原机制仍保留（代表专辑 / 底部专辑横排）。
+
+**测试**
+
+- `ArtistPageLayoutTest` **5 例**：`defaultLayoutGeometryAndScrollAnchors`（默认几何与锚点）、`focusKeyInputSmoke`（焦点按键冒烟）、`taoZheFeaturedAlbumsArePinned`（陶喆固定代表专辑）、`artistRankedTracksUsesPlayCountSnapshotAndCapsAt14`（14 首上限与排序）、`horizontalRevealKeepsAlbumMargins`（横排左右边距回归）。
+- 注：`focusKeyInputSmoke` 在 Robolectric 下受 clickable-only 焦点树限制（`_work/artist-page/new-artist-focus-smoke.txt`：默认焦点 / 同列上下 / 锚点滚动仍需真机验证）；本轮真机以 `verify-artist/`、`verify-artist-bug/` 截图核对。
+- 离屏几何 `_work/artist-page/new-artist-metrics.txt`（2026-12-28 22:12）：`最新发行/热门歌曲/音乐视频=absent`；圆钮 68 / 间距 22 / 右 80；歌曲列 x=80 / 680 / 1280、14 首；锚点滚动后 row2 top=15、代表专辑左卡 x=60。
+- 全量当前 190 例 = 188 通过 + 2 跳过。
+
+**真机证据**
+
+- `_work/apk/verify-artist/`（2026-12-28 20:57–21:02，重做初版）：`10-new-default.png`（清晰写真 + 2 行歌曲 + 68 圆钮）、`11-new-featured.png`、`12-new-backtop.png`（回顶恢复清晰）、`16-up-title.png` 等。
+- `_work/apk/verify-artist-bug/`（21:11–22:15，边界 / 回弹 / 背景修复轮）：`final-taotao-default.png`（21:46 最终默认页）、`final-album-left.png` / `final-album-back-first.png`（21:46–21:47 专辑横排回最左仍保左边距 80）、`backdrop-default-sharp.png` / `backdrop-song-sharp.png`（22:15 清晰 + 静态渐变）、`backdrop-featured-blur.png`（代表专辑焦点：第二行歌曲、代表专辑标题与 600 高卡片在视口内，背景已切到模糊压暗）、`backdrop-album-blur.png`（专辑行、模糊压暗、第一张卡 x≈80）。
+- 两目录只有截图 / `framestats.txt`，未找到独立文字报告或连续录屏；「上翻无回弹」由 `cdf2854` 代码、`ArtistPageLayoutTest` 锚点与 `backdrop-featured-blur.png` 最终锚点佐证，未找到逐帧录屏记录。
+- 旧记录注记：44.32 中「最新发行」卡片的返回还原入口已随新布局移除（该节已加注）；代表专辑 / 底部专辑横排返回还原仍在，但 44.32 的四组真机（含最新发行）为 2026-12-22 旧布局记录，未在本轮重测。
+
+### 44.55 2026-12-29：vsync / 队列 / 歌词真机复测（当时未提交；测试包 `2ebe976f…`）
+
+**状态**：本轮复测的是含三组改动但当时仍未提交的测试包；**这三组源码已于 2026-12-29 本地补提交（vsync `9586709` / 队列 `bd5963e` / 歌词 `9588a70`，未 push）**；正式包仍 0.1.2 / ui80（`e3bd0ba8…f41926`），未发新版。
+
+**环境 / 包**：小米电视 S Mini LED 85"（1920×1080@60Hz）；`_work/apk/fnmusictv-0.1.2-artist-blur-2026-12-28.apk`（release / 0.1.2 / versionCode 3，SHA-256 `2ebe976fd4a98ffc184baa09762fe4c4681220db896d43eac2c840d21a8159a4`），设备内 SHA 一致、AOT `status=speed`；全程媒体音量 0（每步前后 `STREAM_MUSIC streamVolume:0`）；`com.miui.hybrid.tv` 窗口数 0；app PID 6556 未重启；测试结束时停在播放页暂停、IU 曲进度 0:43，并用 POWER 关屏。未重装、未清数据、未改源码、未改系统设置。
+
+- **队列（PASS）**：打开即当前曲居中（封面中心 x=960，相邻封面间隙 14–16px）；慢速 5→+5← 干净测量 461 帧 / 7.697s = **59.9fps**、janky 2（0.43%）、Missed Vsync 0；快速 RIGHT×5 101 帧 / 1.679s = **60.2fps**、janky 1，LEFT×5 102 帧 / 1.706s = **59.8fps**、janky 0；逐帧扫描 1773 个相邻间距样本全部 ≥10px@1080p（≥5px@540p），无合并 / 重叠 / 回弹；两段式返回 PASS（队列内 RIGHT×3 → BACK 归位当前曲且仍在队列 → BACK 回播放页、焦点落队列按钮）；从队列 OK 选第 7 首 IU《Voice Mail (Korean Ver) [Bonus Track]》切歌成功。
+- **歌词（PASS）**：Vaundy《踊り子》显示日文假名原文 + 中文译文（`[Lyrics] 踊り子 - Vaundy: lines=52 worded=true translated=true`）；IU《Voice Mail (Korean Ver) [Bonus Track]》显示韩文原文、非中文空耳（`lines=35 worded=true translated=false`，该曲源无译文）；SISTAR《바빠》本轮未单独真机复测（防空耳逻辑由既有 `LyricsSourcePriorityTest` 覆盖）。
+- **vsync / 帧节奏（PASS）**：预热后干净 10s **604 帧 / 60.1fps、janky 0**（`gfxinfo-player-10s-b.txt`）；首次刚进页 / 歌词加载窗口 586 帧 / 58.2fps、janky 19（3.24%）；`SurfaceFlinger --latency`（126 个帧间隔）中位 **16.648ms** / p90 16.905ms / max 17.317ms。
+- **稳定性**：无 `FATAL EXCEPTION` / `ANR in` / `Skipped N frames`；app PID 未重启；`com.miui.hybrid.tv` 窗口数 0。
+- **既有观察（不属未提交改动，本轮未修）**：IU 长曲名在播放页左列右侧被裁断（显示到 `[Bonus Track`，无省略号），第二行歌手贴近下边缘；`PlayerTitleRow.kt` 的既有长标题适配问题。
+- **证据**：`_work/apk/verify-uncommitted-2026-12-29/REPORT.md`；录屏 `queue-flow.mp4`（960×540，10.03s）与 `player-playback-10s.mp4`；`contact-sheet-queue.png` / `contact-sheet-player-playback.png`；`gfxinfo-player-10s*.txt`、`gfxinfo-queue-*.txt`、`sf-latency-player.txt`、`queue-frame-analysis.txt`；截图 `08/09`（Vaundy 日文 + 中文）、`21`（队列当前曲居中）、`22–26`（慢速 / 快速切换）、`27–29`（两段式返回）、`35/36/38/39`（IU 韩文 + 最终暂停）。
+- **结论**：vsync / 队列 / 歌词三组改动在当前测试包上真机通过、无回归；**代码已于 2026-12-29 补提交（见上），正式包仍 0.1.2 / ui80**。
+
+### 44.56 2026-12-29：歌手页背景「模糊 → 清晰」过渡修复（焦点区间 + 600ms，`2e9821d`）
+
+**问题**：真机从「代表专辑」按上离开时，作为整屏背景的歌手写真从预模糊压暗版切回清晰版很突兀、不够顺滑。
+
+**根因**：
+- `ArtistBackdrop` 的模糊开关以滚动位置判定（`firstVisibleItemIndex > 0 || offset > 0`）；按上回歌曲排行时页面先 `animateScrollToItem(0)` 滚回顶部，**滚到 0 才开始淡出**，滚动全程背景仍是模糊。旧录屏（`return-fade-before-540p.mp4`）帧分析：淡出 2.074→2.157s，可见变化仅约 **83ms**。
+- `ARTIST_BACKDROP_FADE_MS = 220`，而本机 `settings get global animator_duration_scale = 0.5`，Compose 动画实际约 110ms。
+
+**修法**（`ArtistScreen.kt`，提交 `2e9821d`）：
+- 改用焦点区间状态 `backdropBlur: MutableState<Boolean>`：代表专辑卡（`focusFeaturedCard`）/ 专辑横排卡（`AlbumLazyRow.onFocused`）聚焦置 `true`；歌曲卡（`focusSongCard`）、播放 / 收藏 / 更多圆钮聚焦置 `false`；初始值按返回快照滚动位置取，避免从专辑页返回闪一帧清晰背景。
+- `ArtistBackdrop(coverId, blurZone: State<Boolean>)` 不再读 `scroll`；焦点一离开代表专辑（落到歌曲卡）即开始淡出，与 `animateScrollToItem(0)` 回顶滚动**同时进行**。
+- `ARTIST_BACKDROP_FADE_MS` 220→**600ms**（本机 0.5 缩放实际约 300ms）；反向进入代表专辑仍由 `focusFeaturedCard` 置 true，淡入与锚点滚动同时；专辑行保持模糊。
+- 模糊底图 320px / 两遍盒式半径 8 / RGB×0.30 / 清晰层静态渐变 / 纵向锚点均未改。
+
+**验证**：
+- 单测 `:app:testDebugUnitTest` **190 例 = 188 通过 + 2 例真实 NAS 冒烟跳过，0 失败**（`ArtistPageLayoutTest` 5 例通过）。
+- APK `_work/apk/fnmusictv-0.1.2-artist-fade-2026-12-29.apk`，24,468,883 bytes，SHA-256 `b472730f9de9ba1172e2f600eca92ae50e402de4af2631b899d535b2a7326b21`；已装电视 + AOT `status=speed`；全程媒体音量 0。
+- 真机（陶喆页）：`01-featured-state.png`（代表专辑左卡聚焦，模糊压暗）→ 按上 → `02-after-up-song-focus.png`（默认顶部、二十二聚焦、背景清晰）；新录屏 `return-fade-540p.mp4` 帧分析淡出 2.044→2.260s（约 **216ms 可见变化 / 动画约 300ms**，旧版约 83ms）。临时插桩（与最终代码仅差日志）`fade-timing-log-diagnostic-build.txt`：`focusSongCard 22.215` → `blurActive=false 22.233` → `progress` 22.263→22.547（约 284ms），证明淡出在焦点离开代表专辑时即开始，不等滚到顶部。
+- 反方向：从歌曲 二十二 按 ↓ 回代表专辑，`03-featured-state-again.png` 与 `01` sha256 相同（`265ca90f…`），`enter-blur-540p.mp4` 背景正常切回模糊压暗。
+- 证据目录：`_work/apk/verify-artist-fade-2026-12-29/`（`REPORT.md` / 前后录屏 / 帧分析 / 截图）。**未改**顶部圆钮聚焦态、代表专辑未聚焦压暗、专辑行 1.15×、右余量等其余参考差异。若系统动画缩放恢复 1.0，淡入淡出为 600ms。
+
+
+---
+
 ## 45. 未解决 / 已知偏差
 
 ### 45.1 ISSUE-01 已修复
@@ -2326,7 +2629,7 @@ adb shell input tap 200 950   # 触摸（仅模拟器调试用）
 - 播放页背景 2026-12-20 已改为**封面取色纯色**（1989 封面 `#706255`，Xbox `#706156`）；回声台版「横向渐变 + 底部压暗」与 E-02 的逐点结论只作历史；
 - 全 App 字体 2026-12-20 晚起统一内嵌 SF Pro（`res/font/sf_pro.ttf`；播放页纯拉丁 700、其他页纯拉丁 500；中文 / CJK 由 Android 系统 fallback 渲染；已移除苹方）；中文歌词主行仍用 1.6px 同色描边加强，纯拉丁歌词不叠描边；
 - 旧 1.06 水平拉伸已取消；`AlbumScreen` 简介（`AnnotatedString`）统一 SF Pro；
-- 专辑页背景为「封面主色混 55% 暖褐 `#6B5646` + 10% 纵向压暗」，与旧版 `BlurredBackdrop` 的横向渐变 + 压黑不同；
+- 专辑页 / 打开专辑过渡页背景：2026-12-28 `a3f87f3` 起改为「色相簇并保留色相」的暗色底（32×32 采样、15° 色相 × 3 明度档、去白 / 黑 / 灰；灰阶兜底 `#5C5853`；顶部原色 → 底部暗 10% 纵向渐变；过渡页与详情页共用同一结果，见 44.52）。旧「封面主色混 55% 暖褐 `#6B5646`」及 44.50 / 44.51 的 `backdropColor` / 同源同色方案只作历史；色相簇取色的真机视觉复验未做；
 - 导航删项后改为居中，横向坐标不再对标参考图。
 
 ### 45.4 ISSUE-02 聚焦卡片遮挡分区标题（已修复）
@@ -2355,7 +2658,7 @@ adb shell input tap 200 950   # 触摸（仅模拟器调试用）
 
 - **必读口径**：专辑表头高 **423（无介绍）/ 532（有介绍）**，聚焦锚点 **750 / 641**；终态 封面底 204 / 信息块顶 329（可见文字 329–409）/ 标题块顶 469 / 卡片顶 560（底部留白 32、卡片锚点 390）。这些值由 `headerHeight` 与「封面底 = 信息块底屏幕 y − 265；卡片顶 − 封面底 = 356」锁定。
 - **流派数据缺失**：专辑「流派 · 年份」用「专辑 · 年份」占位（用户确认），未新增数据层字段。
-- **简介字体**：`AlbumScreen` 的简介是 `AnnotatedString`，保持 `Text`；纯英文用 SF Pro 500，含中文用苹方；`StretchedText` 的 RTL / `IntrinsicSize` 边界未处理（当前 App 无 RTL 文本）。
+- **简介字体**：`AlbumScreen` 的简介是 `AnnotatedString`，保持 `Text`；纯英文用 SF Pro 500，含中文由系统 CJK fallback（2026-12-20 晚 44.7 起已移除苹方）；`StretchedText` 的 RTL / `IntrinsicSize` 边界未处理（当前 App 无 RTL 文本）。
 - **歌词 LRC 回落**：`SyncedLineText` 为模拟加粗叠了描边层 + 填充层两层文本（与逐字路径的描边 + 填充同理），离线 / 无 YRC 时同版式但不是逐字填充。非当前行 28% 由主行描边 + 填充外层 `graphicsLayer` alpha 统一压暗（44.25），不再把半透明颜色分别传给两层。
 - **LRC 回落非当前行颜色 / 空心**：✅ **已解决（44.25，ui43）**。`SyncedLineText` 按 `isFocused` 区分：聚焦行不透明白、非聚焦行整层 alpha 0.28；真机中文 LRC（孙燕姿 / 莫文蔚）实心灰复验通过。此前 44.24 及更早的「非当前行全白 / 空心回归」记录作废。
 - **逐字歌词 / 辉光消失（ui42 服务端优先 A 的回归）**：✅ **已解决（44.26，ui44）**。服务端只有行级 LRC 时仍请求在线逐字源（网易云 YRC → 酷狗 KRC），拿到逐字后升级替换；服务端本身是 YRC/KRC 时仍优先；两边都只有行级时保留服务端 LRC。`LyricsSourcePriorityTest` 5 例 + `LyricFillTest` / `WordedLyricFillTest` 覆盖；真机 Smooth Criminal 当前行按词填充、非当前行实心。
@@ -2363,6 +2666,22 @@ adb shell input tap 200 950   # 触摸（仅模拟器调试用）
 - **「更多」区块空数据**：同歌手没有其他专辑时按 `moreAlbums.isNotEmpty()` 整段不渲染（与重构前一致），收尾留白改回 60。
 - **性能探索暂停（E15）**：已落地封面预解码 + 资料库换排 300ms + 专辑页 180ms（改动仍在工作区）；目标 janky ≤10% 物理不可达（电视每帧固定约 15ms）；180ms 时专辑页 legacy janky 5.07%（单次测量，复测 16.8%，波动待定）；A/B 系统字体 legacy 27–32%（更差）→ 苹方不是退化原因；预解码对帧数据无影响；拉伸改无图层后数字不变。建议后续按「legacy janky + 无重帧」验收，并继续查阶段③改造与帧节奏的关系。
 - **发版状态（2026-12-22 深夜更新）**：ui52 已替换 `dist/飞牛音乐-fnmusictv-0.1.0-release.apk`（`a55c1b6b…20f62bf6d`）；`dist/docs/` 与 `dist/fnmusictv-src.zip`（142 文件）已刷新；`dist/screenshots/device/` 仍 144 张；本轮修复已提交 git（`87fd1e0` / `d4fcecf`）。
+
+---
+
+### 45.7 环境陷阱（非 App 缺陷）：小米电视快应用透明悬浮窗
+
+- **不是 App 未解决问题**：小米电视上的 `com.miui.hybrid.tv`（快应用服务框架）残留完全透明悬浮窗（`APPLICATION_OVERLAY`，520×200 @ (1370,30)）时，飞牛音乐全屏层在 SurfaceFlinger 只能走 `CLIENT`（GPU 合成），播放页被限制在约 52fps（521–524 帧 / 10s、jank 11.4–15.6%），首页 / 资料库顶栏动画同样受影响；停掉该窗口后恢复 `DEVICE`，播放页 602–603 帧 / 10s（60.2–60.3fps）、jank 0.17–0.33%。
+- **处理**：`adb -s 192.168.6.182:5555 shell am force-stop com.miui.hybrid.tv`；force-stop 后 30+ 分钟未自动重启。
+- **复发条件**：2026-12-25 17:33 一次快应用启动后窗口残留（不是开机自启）；再次「打开快应用」可能重新拉起残留，复发时重复 force-stop 即可；重启电视预计可清残留（未实际重启验证）。
+- **不要永久禁用**：不要用 `pm disable-user` 禁用 `com.miui.hybrid.tv`（会禁用快应用功能）；只停掉残留窗口。详见 44.47。
+
+### 45.8 当前待验证 / 提交与风险项（2026-12-29）
+
+- **三组代码已本地提交（2026-12-29，未 push）**：vsync `9586709`（`ui/FramePacing.kt` 新文件、`ui/player/SmoothPosition.kt`、`ui/components/PlayingWaveform.kt`）、队列 `bd5963e`（`ui/player/PlayerQueueFlow.kt`；测试 `PlayerQueueFlowTest.kt`、`PlayerQueueReboundGuardTest.kt`、`PlayerQueueOverlapTest.kt` 新文件）、歌词 `9588a70`（`data/OnlineLyrics.kt`；测试 `LyricsSourcePriorityTest.kt`）。两个原未跟踪文件（`FramePacing.kt` / `PlayerQueueOverlapTest.kt`）已随对应 commit 入库。
+- **非阻断后续项**（代码审查结论）：在线歌词只判断「在线是否出现任意假名 / 韩文」，混少量对应字的空耳仍可能漏判；酷狗候选全部超出 ±5s 时会回退 score 优先；`SmoothPosition` 小 seek（<700ms）不 reanchor；暂停后 seek 首帧风险（既有）。
+- **真机未复验项**：44.52 的色相簇取色**无真机视觉复验记录**（44.50 / 44.51 的旧取色值只对旧方案有效）；44.54 的上翻无回弹只有代码 + 单测锚点 + 最终截图，无连续录屏逐帧记录；44.53 的播放中返回先收控制条 / 增益胶囊 3s 未见单独真机截图。
+- **既有观察**：44.55 中 IU 长曲名在 `PlayerTitleRow.kt` 右侧被裁断 / 无省略号（不属未提交改动，本轮未修）；SISTAR《바빠》本轮未真机复测（已有单测）。
 
 ---
 
@@ -2385,7 +2704,7 @@ adb shell input tap 200 950   # 触摸（仅模拟器调试用）
 - 顶栏字重（44.29，ui47）：加粗只跟随白色气泡，气泡移走 / 焦点进内容即恢复默认 500；当前页白字不再加粗；字重与中文补粗描边随滑块 240ms 同步过渡（真机截图 + 录屏抽帧 + 墨迹像素统计验证，单测 104 例）。
 - 顶栏颜色 / 图标跟随（44.30，ui48）：气泡外（含当前页）一律默认暗灰，气泡内黑字 + 加粗 + 0.4px 描边，图标同样只跟气泡；焦点进内容、气泡淡出后全栏灰；真机截图验证「主页」当前页灰度 max 255 → 154（`#9A9A9C`）；单测 104 例。
 - 短专辑「更多」区块遮挡（44.31，ui49）：无简介单曲初始页「更多{歌手}的作品」标题与卡片上沿不再被固定封面遮住（信息块补最小留白，标题顶 ≥ 封面底 + 45）；真机《半句再见》初始页与 ↓ 聚焦「更多」卡片验证通过；单测 104 例。
-- 歌手页返回还原（44.32，ui50）：从最新发行 / 代表专辑 / 底部专辑横排进专辑，返回时纵向 / 两个横排位置与焦点均精确回到点开时（四组真机前后截图 sha256 一致，含经播放页逐级返回）；单测 104 例。
+- 歌手页返回还原（44.32，ui50）：从最新发行 / 代表专辑 / 底部专辑横排进专辑，返回时纵向 / 两个横排位置与焦点均精确回到点开时（四组真机前后截图 sha256 一致，含经播放页逐级返回）；单测 104 例。**2026-12-28 后歌手页「最新发行」区块已移除，相关入口不再存在；代表专辑 / 底部专辑横排的返回还原机制仍保留（见 44.54）。**
 - Apple Music TTML（44.33～44.34，ui51；44.35 修正计数）：内嵌 TTML 的 `<p>/<span>` 逐字、`x-bg`/`x-roman` 排除、`iTunesMetadata` `zh-Hans` 译文、对唱按 person agent 左右对齐均已真机验证（2 人 + 合唱 group 时 v1 左 / v2 右 / v3 通栏）；单测 122 例（120 通过 + 2 跳过）；MusicTag 保存会额外生成行级 `.lrc` 并覆盖标签，批量写标签前需处理。
 - 播放页版式校准 + 超长歌名渐隐（44.36，ui52）：歌词右缘 1732（94dp）、歌名顶 765（7dp）、歌手顶 800 / 底距 129dp、波形→歌名 19px 均与 Apple 参考图对齐；超长歌名贴封面左缘单行、右缘 26px 渐隐裁掉（不换行 / 不省略号）；按用户选择不动字号，标题字宽仍窄约 8%；播放页 12s 723 帧 / 0.28% janky；见 qa-device 44.36。
 - 新版播放页右下角控件（44.37，ui53）：三圆（翻译 / 收藏 / 音频增益）+ 歌词/队列胶囊 + 进度条时间 80px 边距；翻译开关默认开/持久化；增益弹层右对齐上浮；图标按 1080p 1:1 抗锯齿烘焙（用户确认清晰很多）；单测 123 例；详见 44.37。
@@ -2393,7 +2712,7 @@ adb shell input tap 200 950   # 触摸（仅模拟器调试用）
 - 图标清晰度（44.40，ui60）：专辑 4 图标与曲目 ▶ 改 Canvas 矢量、删除 `album_*.png`；导航搜索 / 设置 43 / 46 1:1 alpha 蒙版；登录 logo 89×85；P2 首页美术未动；电视 4×/6× 复验通过。
 - 入场与性能（44.41 / 44.43，ui61 / ui63）：进入播放页去掉淡入遮罩（录屏无 `#272727` 帧）；队列选曲歌词拉取 + 解析移到后台线程、背景取色复用 640 封面并延后，不再有 0.5s 级主线程阻塞。
 - 打开专辑过渡页（44.44，ui64）：标称 1.6s（淡入 260ms → 展示 1.0s → 标题 500ms / 背景 350ms `FastOutSlowIn` 淡出），电视 0.5× 动画缩放实测约 1.456s；最终正式包 ui64（`83c0c3e6…15baa`），单测 127 例。
-- **不能宣称完全完成**：播放出声、歌词字号设置、设置项多数仍是展示项；登录页的 FNID 未实现、安全码未在启用安全码的服务端验证；极快连按的丢键只在 adb 注入下出现；歌单 / 收藏 / 搜索结果滚动等仍需真机逐项复验；性能探索（janky 目标）已暂停。
+- **不能宣称完全完成**：播放出声、歌词字号设置、设置项多数仍是展示项；登录页的 FNID 未实现、安全码未在启用安全码的服务端验证；极快连按的丢键只在 adb 注入下出现；歌单 / 收藏 / 搜索结果滚动等仍需真机逐项复验；性能探索（janky 目标）已暂停；44.52 的色相簇取色尚无真机视觉复验记录；44.55 发现的 IU 长曲名在 `PlayerTitleRow.kt` 被裁断为既有问题、未修。
 - 资料库艺人网格（阶段三十四）聚焦放大已真机按键验证（2026-12-19）；
 - 资料库「全部歌曲」页（阶段三十六）按 p2 复刻：左栏新图标/颜色、封面 80/行高 96/白胶囊/黑字选中态、双排序圆钮与升降序切换均已真机验证（2026-12-19）。
 - 资料库「艺人 / 专辑」页（阶段三十七）排序钮换新版：66px 圆钮 + 34px 新汉堡菜单，表头标题/计数与歌曲页同一套几何（标题顶 211、计数顶 247、圆钮 x=1773..1838 / y=209..274），真机像素核对与参考 ≤2px，焦点链与排序菜单正常（2026-12-19）。
@@ -2404,3 +2723,15 @@ adb shell input tap 200 950   # 触摸（仅模拟器调试用）
 - 资料库「最近添加」「播放列表」页滚动模型（阶段四十二，2026-12-19 晚续）：两页接入同一套模型 + 顶部渐隐，资料库五节全部统一；最近添加标题 440..556 / 211..239、计数 439..531 / 248..268、首卡封面 289..656（1.15×）、第二排 761（行距 448）、向下一行焦点 582..949（行顶 606）、上一排 158..477、第 2 排详情返回 sha256 一致（`96a40e0f…`）、深滚 ← → 回顶聚焦首卡；播放列表标题 440..557 / 211..239、计数 440..563 / 248..268、首卡 289..656（1.15×）、↑ 回顶栏，仅 1 个歌单、多行未测（用户确认无需测）；上下文菜单关闭回到顶部并聚焦首卡（修复深滚时焦点悬空）；专辑页回归几何与上一轮一致；`gfxinfo` 132 帧 / 28.79% janky / p50 23 / p90 34 / p95 42 → 126 帧 / 21.43% / 18 / 27 / 30；APK SHA-256 `87289fa0…a059e1`（20,495,427 bytes）；单测 83 例 = 81 通过 + 2 跳过；证据截图新增 4 张，共 144 张。
 - **1:1 复刻 Xbox 版 Apple Music（阶段四十三，2026-12-20）**：播放页（纯色取色背景 `#706255`、封面 540×540 @ (80,212)、歌名 30 + 均衡器、歌手底色 + 113、歌词 74 / 行距 92、译文 30 / 行高 60、未唱·下一行·译文统一 28% 白、取消距离变暗与 0.98 缩放、1.6px 同色描边加粗、封面底 28px / 右 18px 阴影、未唱行整层 28% 透明）；专辑详情页（单一 LazyColumn + 叠放封面 735×735 @ (80,80)、动态表头 423/532、两段式滚动与终态 204/329/469/560、白胶囊 862..1872×92 黑字 + ▶ + 42px 阴影、底部「更多{歌手}的作品」、暖褐背景、`PlayerReturn` 还原）；打开专辑过渡页（实心取色底 + 居中 72sp 专辑名，0.7s 时间轴、5s 兜底）；全 App 统一内嵌 PingFang Medium；英文 1.06 拉伸；均已真机逐项核对（XB-01～XB-13）。最终包 `d2f0bf2c…e2717d`（20,560,963 bytes）在 `_work/apk/`，**未替换 `dist/`、未提交 git、`dist/docs/` 未刷新**。
 - **性能探索（阶段四十三，2026-12-20）暂停**：预解码 + 资料库 300ms / 专辑 180ms 过渡已落地但目标未达成——电视每帧固定开销约 15ms（App 自身 5–6ms），顶栏胶囊对照 janky 32.9% / legacy 0% → janky ≤10% 物理不可达；A/B 系统字体 legacy 27–32%（更差，苹方不是退化原因）；建议后续按「legacy janky + 无重帧」验收并继续查阶段③与帧节奏的关系。详见 §45.6。
+- 歌单 / 队列 / 首页退出收口（44.45～44.46，ui75～ui80）：内置「喜爱歌曲」默认歌单 + 星图封面；歌单详情按专辑页对齐；队列聚焦封面 1.09×，槽宽按最终焦点态定值修复切换回弹，左切用 `reanchorBeforeFocusChange` 消除首帧 24px 反向回弹；首页二次返回确认退出；0.1.2 / versionCode 3 / ui80 已发 GitHub Release；单测 169 例 = 167 通过 + 2 跳过；用户后续复测反馈「我测试没什么问题了」（2026-12-26）。
+- 播放页 60fps（44.47，2026-12-26）：根因是小米电视 `com.miui.hybrid.tv` 残留透明悬浮窗使全屏层走 `CLIENT`（约 52fps），不是 App 帧循环；force-stop 后恢复 `DEVICE`，播放页 602–603 帧 / 10s（60.2–60.3fps）、jank 0.17–0.33%，`SurfaceFlinger --latency` 中位 16.67ms / p90 16.92ms / max 17.27ms，首页 / 资料库顶栏动画同步恢复。vsync 测试包（`ui/FramePacing.kt` + `SmoothPosition` + `PlayingWaveform`，源码未提交）与官方 0.1.2（`delay(16)`）都能到 60fps，vsync 不是达到 60fps 的必要条件；未改歌词辉光 / 模糊 / 逐字 / 翻译，逐字 + 译文长句《今天你要嫁给我》603 帧 / 60.3fps / jank 0.17%。单测 169 例 = 167 通过 + 2 跳过 + 0 失败；测试包 `_work/apk/fnmusictv-0.1.2-vsync-test-2026-12-26.apk`（SHA-256 `53d9946829211e27fe4081c75b266dc7140dfc76f3bae591d8358d826372670c`）。
+- **用户确认（2026-12-26）**：用户复测后反馈「我测试没什么问题了」；电视最终停在播放页播放中、歌词开、控制条隐藏，`com.miui.hybrid.tv` 保持停止。
+- 在线歌词脚本校验（44.49，ui82 测试包）：服务端有韩文而在线无韩文、或服务端有假名而在线无假名时保留服务端，防中文空耳覆盖；酷狗歌词候选先筛目标时长 ±5s、再按 score 降序 / 时长差升序；`LyricsSourcePriorityTest` 9 例 + 全量 174 例 = 172 通过 + 2 跳过；Vaundy《踊り子》真机显示日文原文 + 中文译文、无空耳；测试包 `_work/apk/fnmusictv-0.1.2-lyric-jp-fix-2026-12-26.apk`（`d3db90ac…e4a3e`）；未提交、未发版。
+- 打开专辑过渡页背景压暗（44.50，2026-12-26 过渡页背景压暗测试包；旧实现）：过渡页改用与专辑详情页相同的暗暖褐底（`ArtworkTone.backdropColor`；S 0.16–0.30 / V 0.28–0.36，兜底 `#574A3E`），白 / 亮封面不再白底白字或整屏发亮；真机白封面《迷 (Remastered 2019)》过渡页 `#5C524D` / 详情页 `#5B514C`，亮粉封面《讨好自己》`#5C4047` / `#5B3F46`；`AlbumBackdropColorTest` 3 例 + 全量 177 例 = 175 通过 + 2 跳过（当时口径）；测试包 `_work/apk/fnmusictv-0.1.2-album-splash-tone-2026-12-26.apk`（`0c99902c…662d3`）。**该轮取色实现已被 44.52 的 `a3f87f3` 色相簇方案取代；代码已本地提交，不再是「源码未提交」；正式包仍 0.1.2 / ui80、未发新版。**
+- 过渡页与详情页同色（44.51，2026-12-26 过渡页同色测试包；旧实现）：两处统一用 1000px / 740 封面、`ArtworkTone.albumBackdropColor` 与 `albumBackdropBrush`（顶部原色、底部暗 10%），过渡页 `tint` 直接存最终底色；摘要与详情封面 id 不一致时用详情封面重算；单测 177 例 = 175 通过 + 2 跳过（当时口径）；测试包 `_work/apk/fnmusictv-0.1.2-album-splash-same-color-2026-12-26.apk`（`aa773e6f…4a158`）。**该轮取色实现已被 44.52 的 `a3f87f3` 色相簇方案取代；代码已本地提交，不再是「源码未提交」；正式包仍 0.1.2 / ui80、未发新版；当时真机视觉复验待做。**
+- 队列封面流几何（44.48，ui81 测试包）：固定槽 540 / 间距 16 / 全局焦点进度（spring 0.75/700）；平移 = 24×clamp(i−f,−1,1)、缩放 = 1+0.09×clamp(1−|i−f|,0,1)，相邻间隙恒 ≈15.7px；删除 reanchor 与等待取消；`snapScroll` 同帧归位；方向键预取前方封面。新增 `PlayerQueueOverlapTest` 像素回归（旧实现合并段 1121px 失败）、按键 `PlayerQueueReboundGuardTest` 6 例；全量 170 例 = 168 通过 + 2 跳过；真机慢速 585 帧 / janky 1（0.17%），快速连按 163 帧 / janky 6（3.68%）；未提交、未发版，测试包 `_work/apk/fnmusictv-0.1.2-queue-flow-test-2026-12-26.apk`（`121b0f4d…dcde4`）。
+- 专辑过渡页 / 详情页取色改色相簇（44.52，`a3f87f3`，2026-12-28）：32×32 采样、15° 色相 × 3 明度档聚类、去白 / 黑 / 灰；按「面积 × 饱和度^1.5 × 明度^0.25 × 色相偏好」选色；保留色相压暗（与暖褐混 10%、S / V 各 ×1.2）；灰阶 / 强彩不足兜底 `#5C5853`；过渡页与详情页共用同一取色结果与 1000px / 740 源、同一纵向渐变。`AlbumBackdropColorTest` 9 例；当前全量 190 例 = 188 通过 + 2 跳过。**真机视觉复验未找到记录**；取代 44.50 / 44.51 的旧取色；代码已本地提交、未 push，正式包仍 0.1.2 / ui80。
+- 播放页暂停时控制条常显（44.53，`b0fb185` / `b6bbbe5`，2026-12-28）：暂停时控制条常显，恢复播放后 5s 自动收起，增益胶囊仍 3s；暂停按返回直接关闭播放页，播放中返回先收起控制条；`PlayerPauseChromeTest` 2 例；真机 `_work/apk/verify-pause/`（暂停 10s 控制条仍在、恢复 8s 后已收起、暂停返回回首页）。已本地提交、未 push。
+- 歌手页默认版式重做（44.54，`68a7d4f`～`cdf2854`，2026-12-28）：14 首 2 行横向歌曲排行、68px 圆钮、固定整屏写真 + 静态渐变压暗；焦点进入代表专辑及以下 220ms 交叉淡入预模糊（320px、两遍盒式模糊半径 8、RGB ×0.30）+ 压暗，回顶恢复清晰（背景过渡于 2026-12-29 44.56 改为焦点区间触发 + 600ms，本机约 300ms）；横向焦点滚动保持左右边距（80）；上翻代表专辑直接到最终锚点、无回弹；陶喆固定《黑色柳丁》《I'm O.K.》；`ArtistPageLayoutTest` 5 例；真机 `_work/apk/verify-artist/`、`_work/apk/verify-artist-bug/`；`f1d1484` 渐变跟随已被 `cdf2854` 取代；歌手页「最新发行」已移除。已本地提交、未 push。
+- vsync / 队列 / 歌词真机复测（44.55，2026-12-29，当时未提交）：测试包 `fnmusictv-0.1.2-artist-blur-2026-12-28.apk`（`2ebe976f…a8159a4`，AOT speed，媒体音量 0）；队列 PASS（慢速 59.9fps / jank 2/461 帧、快速 60.2 / 59.8fps、逐帧无重叠、两段式返回、队列选 IU 曲）；歌词 PASS（Vaundy 日文 + 中文译文、IU 韩文原文；SISTAR《바빠》本轮未复测）；vsync PASS（预热 10s 604 帧 / 60.1fps、jank 0；SurfaceFlinger 中位 16.648ms）；无 FATAL / ANR / Skipped frames；证据 `_work/apk/verify-uncommitted-2026-12-29/REPORT.md` + `queue-flow.mp4` / `player-playback-10s.mp4`。**三组代码已于 2026-12-29 补提交（`9586709` / `bd5963e` / `9588a70`）、正式包仍 0.1.2 / ui80**；既有观察：IU 长曲名在 `PlayerTitleRow.kt` 右侧被裁断 / 无省略号（不属本轮改动、未修）。
+- 当前状态汇总（2026-12-29）：正式包 0.1.2 / ui80（`e3bd0ba8…f41926`）未发新版；最新测试包 `_work/apk/fnmusictv-0.1.2-artist-fade-2026-12-29.apk`（`b472730f…326b21`）含 `2e9821d` 背景淡入淡出修复与 2026-12-29 提交的 vsync/队列/歌词三组改动；全量单测 **190 例 = 188 通过 + 2 跳过**；QA 记录到 44.56；三组代码提交说明与待验证项见 §45.8。**未 push、未发新版**（既有正式版 0.1.2 / ui80 不变）。

@@ -1,8 +1,8 @@
 # 上机调试准备：迁移到内网 + 电视真机
 
 > 目标：把 `fnmusictv` 从「Windows + MuMu 模拟器（1920×1080）」切到「内网 + 小米电视 S Mini LED 85" 2024 真机」调试。
-> 本文只讲**怎么把环境和流程准备好**；逐页面的用例清单在 `docs/qa-device.md`（阶段一～四十三 + 44.1～44.36），设计取值在 `docs/design-spec.md`。
-> 最后更新：2026-12-22 上午（ui50；单测 104 例：102 通过 + 2 例联网冒烟跳过；已加 E02～E26；2026-12-21 收尾：标签歌词 / 服务端优先 + 在线逐字补齐（混合 C）、LRC 回落非当前行空心回归修复、恢复在线逐字歌词与辉光、专辑详情页 CSS 阴影预烘焙修复滚动 / 选曲卡顿、专辑当前播放行动态波形高度 -30%、专辑封面 / 胶囊阴影与圆角、顶栏字重、顶栏气泡字重跟随（ui47）、顶栏气泡颜色 / 图标跟随（ui48）、短专辑「更多」区块不被固定封面遮挡（ui49）、歌手页从专辑返回还原（ui50）、播放三角素材、资料库滚动缓动；性能探索暂停；Windows 命令为历史备用，现行构建 / 部署 / 环境以 [`../README.md`](../README.md) §5 与 [`../.dsh-handoff/README.md`](../.dsh-handoff/README.md) 的「环境速查」为准）。
+> 本文只讲**怎么把环境和流程准备好**；逐页面的用例清单在 `docs/qa-device.md`（阶段一～四十三 + 44.1～44.55，当前到 44.55），设计取值在 `docs/design-spec.md`（v26）。
+> 最后更新：2026-12-29。正式包仍为 **0.1.2 / ui80**（`e3bd0ba8…f41926`，未发新版）；2026-12-28 本地提交专辑取色色相簇（`a3f87f3`，色相簇保留色相，取代旧 `backdropColor` 实现）、播放页暂停控制条常显（`b0fb185`/`b6bbbe5`）、歌手页重做与修复（`68a7d4f`..`cdf2854`）；**vsync / ui81 队列几何 / ui82 歌词脚本校验仍为未提交、未发版**。最新测试包 `_work/apk/fnmusictv-0.1.2-artist-blur-2026-12-28.apk`（`2ebe976f…159a4`，含全部已提交与未提交改动）；2026-12-29 真机复测通过（队列 / 歌词 / vsync，见 qa-device 44.55）；全量单测 **190 例 = 188 通过 + 2 跳过**；当前设计规范 v26、QA 范围到 44.55。仍要注意「电视性能陷阱：快应用悬浮窗」——`com.miui.hybrid.tv` 残留透明悬浮窗使播放页约 52fps、HWC 从 `DEVICE` 掉 `CLIENT`，`am force-stop` 后恢复 60fps（2026-12-26 结论；12-29 复测无残留时 vsync 预热后 60.1fps / janky 0）。历史里程碑（当时口径）：2026-12-26 ui82 歌词脚本校验 + ui81 队列固定槽 + vsync + 过渡页压暗 / 同色测试包（当时单测 174 / 177 例）；2026-12-24 ui64 / 0.1.0；2026-12-22 ui50 / 单测 104；2026-12-21 标签歌词 / 服务端优先 + 在线逐字补齐（混合 C）、LRC 回落非当前行空心回归修复、恢复在线逐字歌词与辉光、专辑详情页 CSS 阴影预烘焙修复滚动 / 选曲卡顿、专辑当前播放行动态波形高度 -30%、专辑封面 / 胶囊阴影与圆角、顶栏字重、顶栏气泡字重跟随（ui47）、顶栏气泡颜色 / 图标跟随（ui48）、短专辑「更多」区块不被固定封面遮挡（ui49）、歌手页从专辑返回还原（ui50）、播放三角素材、资料库滚动缓动；已加 E02～E26；性能探索暂停；Windows 命令为历史备用，现行构建 / 部署 / 环境以 [`../README.md`](../README.md) §5 与 [`../.dsh-handoff/README.md`](../.dsh-handoff/README.md) 的「环境速查」为准。
 
 ---
 
@@ -11,17 +11,17 @@
 | 项 | 当前值 |
 | --- | --- |
 | 包名 / 命名空间 | `cn.fnnas.fnmusictv` |
-| 版本 | versionCode 1 / versionName `0.1.0` |
+| 版本 | versionCode 3 / versionName `0.1.2`（正式包 ui80；2026-12-28 本地已提交专辑取色色相簇、暂停控制条常显、歌手页重做与修复；vsync / ui81 队列几何 / ui82 歌词脚本校验仍为未提交、未发版） |
 | compileSdk / targetSdk / minSdk | 36 / 34 / 26 |
 | 语言与框架 | Kotlin 2.3 + Jetpack Compose（BOM 2025.09.01）+ Media3 ExoPlayer 1.8.0 + OkHttp 4.12 |
 | 构建 | Gradle 8.14（wrapper）、JDK 21、AGP 声明于 `settings.gradle.kts` |
 | 屏幕假设 | 1920×1080 横屏，**1dp = 1px**（所有设计值按此写死） |
 | 默认服务器 | 代码里两处写死 `http://192.168.1.100:5666`（见 §2.1），实际以登录页填入的地址为准 |
-| 产物 | `dist/飞牛音乐-fnmusictv-0.1.0-release.apk`（**2026-12-22 ui50 正式发包**，release 外部签名，`1ac6c61a…ab3962c7`）；`_work/apk/fnmusictv-0.1.0-release-ui50-2026-12-22.apk`（同构建测试包）；`app/build/outputs/apk/debug/app-debug.apk`（历史 debug 构建） |
+| 产物 | `dist/飞牛音乐-fnmusictv-0.1.2-release.apk`（**2026-12-26 0.1.2 / ui80 正式发包**，release 外部签名，`e3bd0ba8…f41926`；未含 12-28 本地提交与未提交的 vsync / ui81 / ui82）；`_work/apk/fnmusictv-0.1.2-artist-blur-2026-12-28.apk`（**最新测试包，含全部已提交 + 未提交改动**，`2ebe976f…159a4`，release、versionCode 3 / 0.1.2；2026-12-29 真机复测通过）；`_work/apk/fnmusictv-0.1.2-album-splash-same-color-2026-12-26.apk`（上一测试包，`aa773e6f…4a158`，当时含未提交 ui82 + ui81 + vsync + 过渡页同色）；`_work/apk/fnmusictv-0.1.2-queue-flow-test-2026-12-26.apk`（更早测试包，`121b0f4d…dcde4`）；历史：`dist/飞牛音乐-fnmusictv-0.1.0-release.apk`（ui64，`83c0c3e6…15baa`）；`app/build/outputs/apk/debug/app-debug.apk`（历史 debug 构建） |
 | 签名 | release 已用测试 keystore 外部签名：`tools/fnmusictv-release.keystore` + build-tools 的 `zipalign` / `apksigner`（gradle 仍不配 signingConfig）；debug 包用 debug 签名（见 §3.3） |
 | 明文 HTTP | `android:usesCleartextTraffic="true"`（局域网 http 必需，见 §7） |
-| 单测 | 104 例：102 通过 + 2 例联网冒烟默认跳过（Robolectric 截图/逻辑 + 歌词解析；2026-12-22 上午 ui50 口径），全绿 |
-| 未验证项 | 设置页「实验室」面板交互（Y-03）：验证时误触退出登录，模拟器会话被清空且未存密码 |
+| 单测 | **190 例 = 188 通过 + 2 例联网冒烟默认跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`，真实 NAS 凭据未配；Robolectric 截图/逻辑 + 歌词解析；2026-12-28 22:13 当前工作区口径，含已提交 + 未提交改动），0 失败 / 0 错误；历史口径：2026-12-26 过渡页同色时为 177 例 = 175 通过 + 2 跳过 |
+| 未验证项 | 设置页「实验室」面板交互（Y-03）：验证时误触退出登录，模拟器会话被清空且未存密码；专辑取色色相簇（`a3f87f3`）真机视觉复验未见记录（仅单测 `AlbumBackdropColorTest` 9 例）；播放页超长歌名（IU《Voice Mail (Korean Ver) [Bonus Track]》）右侧被裁断、未见省略号（`PlayerTitleRow.kt` 既有问题，本轮未修）；SISTAR《바빠》本轮未真机复测（沿用既有单测） |
 
 ---
 
@@ -86,21 +86,21 @@ C:\Users\<你>\.gradle\wrapper\dists\gradle-8.14-bin\<hash>\gradle-8.14\bin\grad
 
 | 产物 | 路径 |
 | --- | --- |
-| **release APK（主用，真机/模拟器）** | `dist/飞牛音乐-fnmusictv-0.1.0-release.apk`（`assembleRelease` → zipalign → apksigner 外部签名；**2026-12-22 深夜 ui52：播放页版式对齐 Apple 参考图（歌词右缘 1732 / 歌名顶 765 / 歌手顶 800）、超长歌名右缘渐隐、对唱 person 计数修复（2 人 + 合唱仍分左右）/ 保留 ui51 TTML 逐字 / 对唱左右对齐 / iTunesMetadata 译文 / 混合 C 歌词 / 阴影与圆角预烘焙 / 顶栏气泡跟随 / 歌手页返回还原**，APK SHA-256 `a55c1b6b…20f62bf6d`） |
+| **release APK（主用，真机/模拟器）** | `dist/飞牛音乐-fnmusictv-0.1.2-release.apk`（`assembleRelease` → zipalign → apksigner 外部签名；**2026-12-26 0.1.2 / ui80：队列左切首帧 24px 反向回弹修复；含 0.1.1 喜爱歌曲歌单 / 歌单详情专辑化 / 队列聚焦放大与回弹修复 / 首页双击退出等**，APK SHA-256 `e3bd0ba8…f41926`；2026-12-28 本地提交的专辑取色 / 暂停控制条 / 歌手页改动均不在正式包；ui81 / ui82 / vsync 仍未提交，同样不在正式包；测试包见 §0） |
 | 调试 APK（历史构建） | `fnmusictv/app/build/outputs/apk/debug/app-debug.apk` → 归档副本 `dist/飞牛音乐-fnmusictv-0.1.0.apk`（debug 签名） |
-| 源码快照 | `dist/fnmusictv-src.zip`（2026-12-22 重新打包，含 TTML 解析 / 对唱 / 播放页版式与超长歌名源码 / 测试，142 文件） |
+| 源码快照 | `dist/fnmusictv-src.zip`（**仍为 2026-12-24 ui64 快照，147 文件**；未含 0.1.1 / 0.1.2、2026-12-28 本地提交与 2026-12-26 未发布 ui81 / ui82 / vsync 改动，待下次发版刷新） |
 | 真机/模拟器截图 | `dist/screenshots/device/`（当前 144 张，含 2026-12-19 五节滚动模型证据 `artist-scroll-*` / `album-scroll-*` / `song-scroll-*` / `recent-scroll-*` / `playlist-scroll-*`） |
 
 校验电视上的包与 `dist` 一致：
 
 ```bash
 adb shell pm path cn.fnnas.fnmusictv            # 拉出 base.apk
-sha256sum base.apk dist/飞牛音乐-fnmusictv-0.1.0-release.apk   # 应相同
+sha256sum base.apk dist/飞牛音乐-fnmusictv-0.1.2-release.apk   # 应相同
 ```
 
 ### 3.3 签名（重要）
 
-- **当前主用 release 签名（测试 keystore）**：`tools/fnmusictv-release.keystore`（alias / 密码见本机配置，**不入库**）；`assembleRelease` 后 `zipalign -f 4` + `apksigner sign`，产物放 `dist/飞牛音乐-fnmusictv-0.1.0-release.apk`；装完必须 `adb shell cmd package compile -m speed -f cn.fnnas.fnmusictv` 做 AOT，否则掉帧。
+- **当前主用 release 签名（测试 keystore）**：`tools/fnmusictv-release.keystore`（alias / 密码见本机配置，**不入库**）；`assembleRelease` 后 `zipalign -f 4` + `apksigner sign`，产物放 `dist/飞牛音乐-fnmusictv-0.1.2-release.apk`；装完必须 `adb shell cmd package compile -m speed -f cn.fnnas.fnmusictv` 做 AOT，否则掉帧。
 - debug 包用 debug 签名，与 release **签名不同**：覆盖安装前先 `adb uninstall cn.fnnas.fnmusictv`。长期发布前建议换正式 keystore（放仓库外、密码用环境变量或 `keystore.properties`，**不要提交**）。
 - 如果之前电视上装过别的 key 签的同包名应用，装不上时先卸载：`adb uninstall cn.fnnas.fnmusictv`。
 
@@ -127,7 +127,7 @@ sha256sum base.apk dist/飞牛音乐-fnmusictv-0.1.0-release.apk   # 应相同
 
 **A. U 盘（最稳，不需要 adb）**
 
-1. 把 `dist/飞牛音乐-fnmusictv-0.1.0-release.apk` 拷到 U 盘（FAT32/exFAT 均可）；
+1. 把 `dist/飞牛音乐-fnmusictv-0.1.2-release.apk` 拷到 U 盘（FAT32/exFAT 均可）；
 2. U 盘插电视 → 用电视的「媒体中心/U 盘」打开该 apk → 安装；
 3. 装完在「应用」里找到「飞牛音乐」图标（`android:banner` 已配 TV 横幅）。
 
@@ -137,7 +137,7 @@ sha256sum base.apk dist/飞牛音乐-fnmusictv-0.1.0-release.apk   # 应相同
 $adb = "C:\Users\<你>\AppData\Local\Android\Sdk\platform-tools\adb.exe"
 & $adb connect <电视IP>:5555        # 首次会弹「允许调试」对话框，用遥控器确认
 & $adb devices                       # 看到 device 才算通
-& $adb -s <电视IP>:5555 install -r "dist\飞牛音乐-fnmusictv-0.1.0-release.apk"
+& $adb -s <电视IP>:5555 install -r "dist\飞牛音乐-fnmusictv-0.1.2-release.apk"
 & $adb -s <电视IP>:5555 shell cmd package compile -m speed -f cn.fnnas.fnmusictv   # AOT，否则掉帧
 & $adb -s <电视IP>:5555 shell am start -n cn.fnnas.fnmusictv/.MainActivity
 ```
@@ -207,6 +207,37 @@ $adb = "C:\Users\<你>\AppData\Local\Android\Sdk\platform-tools\adb.exe"; $seria
 | `401` / `403` | token 过期，需重新登录 |
 | `ANR in cn.fnnas.fnmusictv` | 主线程阻塞（图片解码/大列表） |
 
+### 6.1 电视性能陷阱：快应用悬浮窗（播放页约 52fps）
+
+> 2026-12-26 真机结论；明细见 [qa-device 44.47](./qa-device.md) 与 [交接](../.dsh-handoff/handoff-session-lyric-vsync-2026-12-26.md)。2026-12-29 复测（qa-device 44.55）：无残留悬浮窗时，vsync 改动预热后 10s 604 帧 / 60.1fps、janky 0；首次 10s 586 帧 / 58.2fps、janky 19（3.24%，刚进页 / 歌词加载）；SurfaceFlinger 126 个帧间隔中位 16.648ms / p90 16.905ms / max 17.317ms。
+
+**症状**：播放页恒定约 52fps（10s `gfxinfo` 521–524 帧 / 52.1–52.4fps，jank 11.4–15.6%），帧间隔呈高度确定的 `6×16.7ms + 1×33.3ms`（约 6/7 vsync，≈51.4fps）；SurfaceFlinger 中本应用全屏层 `Comp Type` 为 `CLIENT`（GPU 合成），而不是 HWC `DEVICE`；首页 / 资料库顶栏动画也可能同样掉帧。**不是** App 的 16ms 定时器、KeepFrames、动画缩放、刷新率或温控。
+
+**根因**：小米电视上 `com.miui.hybrid.tv`（快应用服务框架，`APPLICATION_OVERLAY`）残留的**完全透明悬浮窗**（实测 520×200 @ (1370,30)；2026-12-25 一次快应用启动后残留）。它在顶层使飞牛音乐全屏层只能走 GPU 合成，播放页因此掉到约 52fps。
+
+**排查与恢复**（IP 按实际替换；以下为电视 `192.168.6.182:5555`）：
+
+```bash
+# 1) 看是否残留悬浮窗（有输出 / 计数 > 0 基本可确认）
+adb -s 192.168.6.182:5555 shell dumpsys window windows | grep -i hybrid
+adb -s 192.168.6.182:5555 shell "pidof com.miui.hybrid.tv; dumpsys window windows | grep -c com.miui.hybrid.tv"
+
+# 2) 看全屏层合成方式（Comp Type：HWC DEVICE = 硬件直出，CLIENT = GPU 合成；可按需配合 HWC dump）
+adb -s 192.168.6.182:5555 shell "dumpsys SurfaceFlinger | grep -i -E 'fnmusictv|Comp Type|DEVICE|CLIENT'"
+
+# 3) 停掉残留（只停止，不禁用）
+adb -s 192.168.6.182:5555 shell am force-stop com.miui.hybrid.tv
+
+# 4) 恢复后验证：应回到 HWC DEVICE；10s 约 600 帧（60fps）、jank 接近 0
+adb -s 192.168.6.182:5555 shell "dumpsys gfxinfo cn.fnnas.fnmusictv | grep -E 'Total frames|Janky frames|50th percentile|90th percentile'"
+adb -s 192.168.6.182:5555 shell "dumpsys SurfaceFlinger | grep -i -E 'fnmusictv|Comp Type' | head -20"
+```
+
+- 恢复后的实测：10s 602–603 帧（60.2–60.3fps）、jank 0.17–0.33%，SurfaceFlinger 中位 16.67ms / p90 16.92ms；官方 0.1.2（`delay(16)`）停窗后同样 60.1fps / jank 0.33%，**vsync 不是达到 60fps 的必要条件**。
+- force-stop 后 30+ 分钟未自动重启；**重启电视预计可清掉残留**（未实际重启验证）；**打开快应用后可能再次拉起并复发**，重复 `am force-stop com.miui.hybrid.tv` 即可。
+- **不要为性能用 `pm disable-user` 永久禁用该包**（会让快应用功能失效）；当前只是停掉残留窗口，用户需要快应用时仍可正常打开。
+- 若确认已是 HWC `DEVICE`、仍不到 60fps，再按 App 侧排查（`dumpsys gfxinfo` / 录屏 / logcat）；**歌词辉光 / 模糊 / 逐字效果不要为性能改动**（用户明确要求，属核心美观）。
+
 ---
 
 ## 7. 内网安全与合规提醒
@@ -257,7 +288,7 @@ $env:JAVA_HOME="C:\Program Files\Java\jdk-21.0.12.1"
 
 # adb
 & $adb connect <电视IP>:5555
-& $adb -s <IP>:5555 install -r "dist\飞牛音乐-fnmusictv-0.1.0-release.apk"
+& $adb -s <IP>:5555 install -r "dist\飞牛音乐-fnmusictv-0.1.2-release.apk"
 & $adb -s <IP>:5555 shell cmd package compile -m speed -f cn.fnnas.fnmusictv        # AOT
 & $adb -s <IP>:5555 shell am force-stop cn.fnnas.fnmusictv
 & $adb -s <IP>:5555 shell am start -n cn.fnnas.fnmusictv/.MainActivity
