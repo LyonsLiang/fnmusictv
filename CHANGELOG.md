@@ -1,5 +1,17 @@
 # 变更记录
 
+## [未发布] — 2026-12-30 · 队列页封面卡片 ←/→ 浏览时直接收起底部控制栏（`dc710c1`，44.65）
+
+- **需求 / 口径**（2026-12-30 晚，用户验收通过 44.64 后追加）：队列页封面卡片上按 **←/→** 浏览 / 切歌时，**直接隐藏底部控制栏**；焦点仍在封面卡片、浏览位置保留（不回当前曲）；OK 确认切歌不变；控制栏隐藏时 ←/→ 行为不变；圆钮行内 ←/→ 不受影响。口径来源：`.dsh-handoff/handoff-session-queue-arrow-hide-2026-12-30.md` / `rework-player-play-modes-2026-12-30.md` §1.3。
+- **实现**（提交 `dc710c1` `fix: 队列页封面卡片 ←/→ 浏览时直接收起底部控制栏`，2 文件 +11/−1）：
+  - `ui/screens/PlayerScreen.kt`：`PlayerCoverFlow(onMove = { delta -> ... })` 在移动 `browseIndex` 后新增 `if (controlsVisible) { controlsVisible = false; revealToShuffle = false }`；只隐藏控制栏，**不调用 `hideQueueControls()`**（后者会 `snapScroll=true; browseIndex=queueIndex` 归位到当前曲），`snapScroll=false` 保持浏览位置；焦点路由 `coverFlowVisible && !controlsVisible → coverRowFocus` 把焦点留在封面行。
+  - `PlayerModesUiTest.kt`：`enterQueuePageFocusesCurrentCoverWithControlsVisible` 扩展断言——按 `→` 不切歌（`selectedIndex` 仍为 `null`）、`advance(600)` 后控制栏已收起（「随机播放」不存在）、`playerCoverRow` 仍获焦。
+- **单测**：全量 **242 例 = 240 通过 + 2 跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`）+ 0 失败 / 0 错误（**45 个测试类**）；`PlayerModesUiTest` 10/10（数量不变）。
+- **产物**：APK `_work/apk/fnmusictv-0.1.2-queue-arrow-hide-2026-12-30.apk`（**24,510,179 bytes**，SHA-256 `789f19f596e37c8b7c41535ec1edd392e9b7a34c1a0ec628276c2b2f32f64c3e`，release / 0.1.2 / versionCode 3；含 `dc710c1` + `001b5d2` + `bb7a66d` 3 秒 + `0c25267` + `1647e7b` + 既有全部已提交改动；已装电视 + AOT `arm: [status=speed]`、设备内 `base.apk` SHA 一致、冷启动停在首页）；上一测试包 `_work/apk/fnmusictv-0.1.2-queue-cover-focus-2026-12-30.apk`（`8a1f13b1…35b9`，44.64；44.64 新焦点行为用户已自测通过，口述）已被本包取代；正式包仍 0.1.2 / ui80。
+- **真机 / 证据**：**新行为未经 agent 真机按键验证，用户自测进行中（尚无结果）——未写通过**；agent 只做到安装 + AOT + 冷启动停在首页（`_work/queue-arrow-hide-2026-12-30/verify/10-installed-home.png`），未发送任何遥控按键，音量 / 代理 / 关屏等收尾未由 agent 确认。证据 `_work/queue-arrow-hide-2026-12-30/verify/`（`README.md`、`build-report.txt`、`unit-test.log`、`assemble-release.log`、`pre-install.txt`、`install.log`、`post-install.txt`、`launch.txt`、`10-installed-home.png`）；无 44.65 行为真机截图 / 录屏 / 测量。
+- **已知边界**：暂停时控制栏不自动收起（常显），但 **←/→ 或返回仍可手动收起**；←/→ 收起后控制栏不会自动再出现（`isPlaying=false` 不再触发常显 effect），需 ↓ 唤回（或返回直接退出队列页）；队列首 / 末卡片按越界 ←/→ 同样会收起控制栏（浏览位置不变）；`onMove` 收起分支未额外判断 `coverFlowVisible`（依赖封面行仅在队列页可见 / 可聚焦），退出动画窗口 / 增益胶囊指针展开等极端路径未真机验证。
+- **状态**：代码 `dc710c1`，文档本轮同步（7 源 + 7 dist），**未 push、未发版**；正式包仍 0.1.2 / ui80；qa-device 44.65、design-spec v36 / §8，交接 `handoff-session-queue-arrow-hide-2026-12-30.md`；返工手册 `.dsh-handoff/rework-player-play-modes-2026-12-30.md`（已按 44.65 更新）。
+
 ## [未发布] — 2026-12-30 · 队列页默认焦点回到当前曲封面卡片（`001b5d2`，44.64；同包含 `bb7a66d` 收藏提示 3 秒）
 
 - **需求 / 口径**（2026-12-30 晚用户确认）：进入队列页后默认焦点放在**当前播放歌曲的封面卡片**（不再落队列按钮），进入时底部控制栏仍显示；封面卡片 ←/→ 只移焦点不切歌、OK 确认（别的歌切歌并退出回播放页 / 当前曲只关列表回播放页）；封面卡片 ↓：**控制栏可见 → 随机播放圆钮**（`shuffleFocus`；翻译在队列页仍渐隐隐藏），控制栏隐藏 → 唤出控制栏并落随机播放（不变）；队列按钮仍可经圆钮行 ↓ 到达、OK 退出、↑ 回上次圆钮；**暂停唤醒**（队列页控制栏因暂停出现）焦点回封面卡片（旧为队列按钮），属新口径直接结果；返回分层 / 5s 自动收起 / 暂停常显 / 队列 tab 当前页 / 歌词 tab 与进度条不可聚焦不变。口径来源：`.dsh-handoff/handoff-session-queue-cover-focus-2026-12-30.md` / `rework-player-play-modes-2026-12-30.md` §1.3。
