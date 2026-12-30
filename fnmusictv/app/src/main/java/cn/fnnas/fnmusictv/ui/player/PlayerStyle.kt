@@ -216,14 +216,20 @@ object PlayerMetrics {
     const val PROGRESS_CANVAS_HEIGHT = 80f
 
     const val PROGRESS_TRACK_HEIGHT = 14f
-    const val PROGRESS_THUMB_WIDTH = 4f
+    /** 拇指 3×16：轨道高 14，上下各出 1px（2026-12-30 暂停态整改，参考图实测）。 */
+    const val PROGRESS_THUMB_WIDTH = 3f
     const val PROGRESS_THUMB_HEIGHT = 16f
     const val PROGRESS_HALO_WIDTH = 18f
     const val PROGRESS_HALO_HEIGHT = 28f
 
     const val TIME_TOP = 56f
     const val TIME_SIZE = 26f
-    const val TIME_ALPHA = 0.72f
+    /** 已播放时间 / 剩余时间 / 暂停图标统一 0.92 白（2026-12-30 参考图峰值约 241–248）。 */
+    const val TIME_ALPHA = 0.92f
+
+    /** 暂停图标：仅暂停时在已播放时间右侧显示，外径 28×28、与时间右缘间距 16。 */
+    const val PAUSE_BADGE_SIZE = 28f
+    const val PAUSE_BADGE_GAP = 16f
 
     /** 三圆：参考图 35–36dp@2x 取 70px；间距 12dp@2x = 24px；右缘距屏幕 40dp@2x = 80px。 */
     const val BUTTON_SIZE = 70f

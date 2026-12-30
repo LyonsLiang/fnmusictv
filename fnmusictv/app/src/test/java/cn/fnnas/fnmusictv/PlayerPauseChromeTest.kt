@@ -4,14 +4,21 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.dp
 import cn.fnnas.fnmusictv.ui.MockData
 import cn.fnnas.fnmusictv.ui.screens.PlayerCallbacks
 import cn.fnnas.fnmusictv.ui.screens.PlayerScreen
 import cn.fnnas.fnmusictv.ui.screens.PlayerUiState
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Assert.assertTrue
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -113,5 +120,49 @@ class PlayerPauseChromeTest {
         chromeNode().assertIsDisplayed()
         advance(6_000)
         chromeNode().assertDoesNotExist()
+    }
+
+    @Test
+    fun pausedBadgeShowsOnlyWhilePaused() {
+        rule.mainClock.autoAdvance = false
+        setPlayer(initiallyPlaying = false, chromeInitiallyVisible = true)
+        advance(500)
+        val badge = rule.onNodeWithTag("playerPausedBadge")
+        badge.assertExists()
+        badge.assertWidthIsEqualTo(28.dp)
+        badge.assertHeightIsEqualTo(28.dp)
+        // 图标在已播放时间右侧，且与时间行垂直居中（时间行 32、图标 28 → 上下各 2）。
+        val time = rule.onNodeWithText("00:00").getUnclippedBoundsInRoot()
+        val badgeBounds = badge.getUnclippedBoundsInRoot()
+        assertTrue(
+            "暂停图标应在已播放时间右侧（time.right=${time.right}, badge.left=${badgeBounds.left}）",
+            badgeBounds.left > time.right,
+        )
+        assertTrue(
+            "暂停图标应与时间行垂直居中（time.center.y=${(time.top + time.bottom) / 2}, badge.center.y=${(badgeBounds.top + badgeBounds.bottom) / 2}）",
+            kotlin.math.abs(
+                ((time.top + time.bottom) / 2).value - ((badgeBounds.top + badgeBounds.bottom) / 2).value,
+            ) < 4f,
+        )
+
+        // 继续播放：即使控制条还没收起（未满 5 秒），暂停图标也必须消失。
+        rule.runOnUiThread { playing.value = true }
+        advance(200)
+        chromeNode().assertIsDisplayed()
+        rule.onNodeWithTag("playerPausedBadge").assertDoesNotExist()
+
+        // 再次暂停：图标回来，且纯显示（不是可聚焦/可点击节点）。
+        rule.runOnUiThread { playing.value = false }
+        advance(200)
+        rule.onNodeWithTag("playerPausedBadge").assertExists()
+    }
+
+    @Test
+    fun timeLabelsAreZeroPadded() {
+        rule.mainClock.autoAdvance = false
+        setPlayer(initiallyPlaying = false, chromeInitiallyVisible = true)
+        advance(500)
+        rule.onNodeWithText("00:00").assertExists()
+        rule.onNodeWithText("-04:05").assertExists()
     }
 }

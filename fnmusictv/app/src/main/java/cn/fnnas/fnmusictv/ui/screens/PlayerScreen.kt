@@ -590,6 +590,7 @@ private fun PlayerScreenContent(
             PlayerControlBar(
                 positionMs = position,
                 durationMs = durationMs,
+                isPlaying = state.isPlaying,
                 favorite = track?.isFavorite == true,
                 queueCount = state.queue.size,
                 gainLevel = state.gainLevel,

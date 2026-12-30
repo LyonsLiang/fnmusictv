@@ -10,13 +10,13 @@ import cn.fnnas.fnmusictv.data.LyricLine
  */
 object PlayerMath {
 
-    /** `3:07` 形式；负值按 0 处理。 */
+    /** `03:07` 形式（分钟补零到两位）；负值按 0 处理。 */
     fun formatTime(ms: Long): String {
         val totalSeconds = ms.coerceAtLeast(0L) / 1000
-        return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
+        return "%02d:%02d".format(totalSeconds / 60, totalSeconds % 60)
     }
 
-    /** 剩余时间 `-2:41`（进度条右端的常见写法）。 */
+    /** 剩余时间 `-02:41`（进度条右端的常见写法）。 */
     fun remainingTime(positionMs: Long, durationMs: Long): String =
         "-" + formatTime((durationMs - positionMs).coerceAtLeast(0L))
 

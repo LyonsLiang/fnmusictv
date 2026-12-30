@@ -4,6 +4,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -31,6 +32,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -41,10 +43,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -53,6 +57,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -90,6 +95,7 @@ private val FocusContentColor = Color(0xFF1D1A18)
 fun PlayerControlBar(
     positionMs: () -> Long,
     durationMs: Long,
+    isPlaying: Boolean,
     favorite: Boolean,
     queueCount: Int,
     gainLevel: Int,
@@ -280,13 +286,17 @@ fun PlayerControlBar(
                         cap = StrokeCap.Round,
                     )
                     if (playedX > 0f) {
-                        drawLine(
-                            color = Color.White.copy(alpha = 0.45f),
-                            start = Offset(radius, centerY),
-                            end = Offset((playedX - radius).coerceAtLeast(radius), centerY),
-                            strokeWidth = trackHeight,
-                            cap = StrokeCap.Round,
-                        )
+                        // 2026-12-30：已播放条左端保留圆角、右端在 playedX 处直角裁断，
+                        // 由拇指盖住裁切边，避免旧版圆头收口在拇指左侧留下暗楔形缺口。
+                        clipRect(right = playedX) {
+                            drawLine(
+                                color = Color.White.copy(alpha = 0.45f),
+                                start = Offset(radius, centerY),
+                                end = Offset(size.width - radius, centerY),
+                                strokeWidth = trackHeight,
+                                cap = StrokeCap.Round,
+                            )
+                        }
                     }
                     if (progressFocused) {
                         val haloWidth = PlayerMetrics.PROGRESS_HALO_WIDTH.dp.toPx()
@@ -298,12 +308,13 @@ fun PlayerControlBar(
                             cornerRadius = CornerRadius(haloWidth / 2f),
                         )
                     }
-                    drawLine(
+                    // 拇指：3×16 圆角矩形（可见高度严格 16 = 轨道 14 + 上下各 1px），中心仍在 playedX。
+                    val thumbWidth = PlayerMetrics.PROGRESS_THUMB_WIDTH.dp.toPx()
+                    drawRoundRect(
                         color = Color.White.copy(alpha = 0.80f),
-                        start = Offset(playedX, centerY - thumbHalf),
-                        end = Offset(playedX, centerY + thumbHalf),
-                        strokeWidth = PlayerMetrics.PROGRESS_THUMB_WIDTH.dp.toPx(),
-                        cap = StrokeCap.Round,
+                        topLeft = Offset(playedX - thumbWidth / 2f, centerY - thumbHalf),
+                        size = Size(thumbWidth, thumbHeight),
+                        cornerRadius = CornerRadius(thumbWidth / 2f),
                     )
                 }
 
@@ -334,6 +345,36 @@ fun PlayerControlBar(
                         maxLines = 1,
                         modifier = Modifier.align(Alignment.TopEnd),
                     )
+                    // 暂停图标：仅在暂停时显示在已播放时间右侧 16px，纯显示，不聚焦、不点击。
+                    // x 复用已播放时间的居中/夹取公式，右缘最多贴到轨道右端（不出画）。
+                    if (!isPlaying) {
+                        Image(
+                            painter = painterResource(R.drawable.player_pause_badge),
+                            contentDescription = null,
+                            colorFilter = ColorFilter.tint(Color.White),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                // offset 必须在 size/alpha 之外：否则位移发生在 28×28 图层内部，
+                                // alpha 图层会把图标裁在 28×28 原点处（真机实测过不可见）。
+                                .offset {
+                                    val fraction = PlayerMath.progressFraction(latestPosition.value(), durationMs)
+                                    val maxX = (trackWidthPx - elapsedWidthPx).coerceAtLeast(0)
+                                    val centered = trackWidthPx * fraction - elapsedWidthPx / 2f
+                                    val timeX = centered.roundToInt().coerceIn(0, maxX)
+                                    val gapPx = PlayerMetrics.PAUSE_BADGE_GAP.dp.toPx()
+                                    val badgePx = PlayerMetrics.PAUSE_BADGE_SIZE.dp.toPx()
+                                    val maxBadgeX = (trackWidthPx - badgePx).coerceAtLeast(0f)
+                                    val rawX = timeX + elapsedWidthPx + gapPx
+                                    IntOffset(
+                                        rawX.roundToInt().coerceIn(0, maxBadgeX.roundToInt()),
+                                        ((32f - PlayerMetrics.PAUSE_BADGE_SIZE) / 2f).dp.roundToPx(),
+                                    )
+                                }
+                                .size(PlayerMetrics.PAUSE_BADGE_SIZE.dp)
+                                .alpha(PlayerMetrics.TIME_ALPHA)
+                                .testTag("playerPausedBadge"),
+                        )
+                    }
                 }
             }
 

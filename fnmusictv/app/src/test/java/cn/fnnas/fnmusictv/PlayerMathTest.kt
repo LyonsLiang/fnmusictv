@@ -15,18 +15,18 @@ class PlayerMathTest {
 
     @Test
     fun formatsDuration() {
-        assertEquals("0:00", PlayerMath.formatTime(0))
-        assertEquals("0:09", PlayerMath.formatTime(9_400))
-        assertEquals("1:01", PlayerMath.formatTime(61_000))
+        assertEquals("00:00", PlayerMath.formatTime(0))
+        assertEquals("00:09", PlayerMath.formatTime(9_400))
+        assertEquals("01:01", PlayerMath.formatTime(61_000))
         assertEquals("62:03", PlayerMath.formatTime(3_723_000))
-        assertEquals("0:00", PlayerMath.formatTime(-1_000))
+        assertEquals("00:00", PlayerMath.formatTime(-1_000))
     }
 
     @Test
     fun formatsRemainingTime() {
-        assertEquals("-2:27", PlayerMath.remainingTime(98_000, 245_000))
-        assertEquals("-0:00", PlayerMath.remainingTime(245_000, 245_000))
-        assertEquals("-0:00", PlayerMath.remainingTime(250_000, 245_000))
+        assertEquals("-02:27", PlayerMath.remainingTime(98_000, 245_000))
+        assertEquals("-00:00", PlayerMath.remainingTime(245_000, 245_000))
+        assertEquals("-00:00", PlayerMath.remainingTime(250_000, 245_000))
     }
 
     @Test
