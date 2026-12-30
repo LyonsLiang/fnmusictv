@@ -45,6 +45,7 @@ import java.time.Duration
  *  - 队列页控制栏显示、翻译渐隐、队列 tab 当前页泡泡、歌词 tab 灰显不可用；
  *  - 队列页控制栏隐藏 / ↓ 唤出；封面卡片返回 / OK 直接退出回播放页（控制栏隐藏 + 根节点）；
  *  - 队列页 5 秒自动收起（播放中，保留最后浏览位置）与暂停常显。
+ *  - 队列页 OK 切歌后的缓冲瞬时暂停不触发暂停常显（控制栏保持隐藏），真正暂停仍常显。
  *
  * 44.66 新增的「焦点在控制栏时按返回先收起控制栏（焦点回上次浏览卡片）」与「圆钮 ↑ 回卡片」
  * 依赖圆钮 / 队列按钮可持焦；Robolectric 下 clickable-only 节点持不了焦，这两条留给真机验收。
@@ -66,6 +67,7 @@ class PlayerModesUiTest {
         isPlaying: Boolean = false,
         queueInitiallyVisible: Boolean = false,
         chromeInitiallyVisible: Boolean = true,
+        afterSelect: ((Int) -> Unit)? = null,
     ) {
         playMode.value = PlayMode.ListLoop
         playing.value = isPlaying
@@ -91,7 +93,10 @@ class PlayerModesUiTest {
                     onSeekTo = {},
                     onSelectPlayMode = { playMode.value = it },
                     onToggleFavorite = {},
-                    onSelectQueueIndex = { selectedIndex = it },
+                    onSelectQueueIndex = {
+                        selectedIndex = it
+                        afterSelect?.invoke(it)
+                    },
                 ),
                 chromeInitiallyVisible = chromeInitiallyVisible,
                 queueInitiallyVisible = queueInitiallyVisible,
@@ -309,6 +314,39 @@ class PlayerModesUiTest {
         node("关闭译文").assertDoesNotExist()
         rule.onNodeWithTag("playerCoverRow").assertDoesNotExist()
         rule.onNodeWithTag("player-root").assertIsFocused()
+    }
+
+    @Test
+    fun queuePageOkSwitchDoesNotRevealChromeOnTransientPause() {
+        // 44.66 补充：队列页 OK 切歌会 seekTo 新曲并重新缓冲，isPlaying 瞬时 false。
+        // 这段缓冲暂停不能触发暂停常显，把刚随封面落位隐藏的播放页控制栏重新拉出。
+        setPlayer(
+            isPlaying = true,
+            queueInitiallyVisible = true,
+            chromeInitiallyVisible = false,
+            afterSelect = { playing.value = false },
+        )
+        rule.onNodeWithTag("playerCoverRow").assertIsFocused()
+        // 浏览到第 2 张，再按 OK 确认切歌（回调里模拟缓冲瞬时暂停）。
+        press(Key.DirectionRight)
+        press(Key.DirectionCenter)
+        advance(600)
+        assertEquals("OK 应回调选中的索引", 1, selectedIndex)
+        // 缓冲暂停期间：控制栏保持隐藏。
+        node("随机播放").assertDoesNotExist()
+        node("关闭译文").assertDoesNotExist()
+
+        // 缓冲结束恢复播放：抑制窗口结束，控制栏仍不出现。
+        rule.runOnUiThread { playing.value = true }
+        advance(400)
+        node("随机播放").assertDoesNotExist()
+        node("关闭译文").assertDoesNotExist()
+
+        // 之后真正暂停：暂停常显恢复，控制栏重新出现。
+        rule.runOnUiThread { playing.value = false }
+        advance(400)
+        node("关闭译文").assertExists()
+        node("播放队列").assertIsDisplayed()
     }
 
     @Test

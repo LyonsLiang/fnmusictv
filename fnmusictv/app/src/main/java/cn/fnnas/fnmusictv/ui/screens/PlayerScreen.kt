@@ -136,6 +136,15 @@ private const val COVER_FLOW_EXIT_EPSILON = 0.0005f
 private const val LYRICS_TOGGLE_MS = 460
 
 /**
+ * 队列页 OK 切歌后的「缓冲瞬时暂停」抑制窗口。
+ *
+ * 切歌会 seekTo 新曲并重新缓冲，ExoPlayer 在缓冲期间会先报 isPlaying=false，随后恢复 true；
+ * 这不是用户按下的暂停，不该触发「暂停常显」把刚随封面落位隐藏的控制栏重新拉出。
+ * 窗口只覆盖切歌瞬间，过后仍恢复「真正暂停常显」。
+ */
+private const val QUEUE_EXIT_PAUSE_SUPPRESS_MS = 2000L
+
+/**
  * 全屏播放页：版式按 **Xbox 版 Apple Music 截图**（2026-12-20）1:1 实测，交互沿用「回声台」。
  *
  * 三件事由本页统一负责，子组件只管画：
@@ -214,6 +223,8 @@ private fun PlayerScreenContent(
     var consumeCenterKeyUp by remember { mutableStateOf(false) }
     var consumeBackKeyUp by remember { mutableStateOf(false) }
     var interactionEpoch by remember { mutableIntStateOf(0) }
+    // 队列页 OK 切歌后短窗口内忽略缓冲导致的瞬时 isPlaying=false（避免暂停常显拉出控制栏）。
+    var suppressPauseReveal by remember { mutableStateOf(false) }
     // 本次 browseIndex 变化是否需要瞬时定位（播放模式重排队列 / 预览）：
     // 是则封面流不做滚动动画，避免动画期间吞掉方向键。
     var snapScroll by remember { mutableStateOf(false) }
@@ -315,6 +326,8 @@ private fun PlayerScreenContent(
      * 这样飞回左列的就是刚选中的那张封面；退出后的控制栏 / 焦点口径与 [exitQueueToPlayer] 相同。
      */
     fun confirmSelection(index: Int) {
+        // 44.66 补充：切歌会先进入缓冲（isPlaying 瞬时 false），这段窗口内不要触发暂停常显。
+        suppressPauseReveal = true
         callbacks.onSelectQueueIndex(index)
         // 切歌后当前曲就是这一张，退场时它正好从中央飞回左列。
         browseIndex = index
@@ -527,10 +540,21 @@ private fun PlayerScreenContent(
     }
     // 暂停（包括进入播放页时尚未播放）时底部控制条常显；播放中恢复 5 秒自动收起。
     // 一旦进入暂停就立即展开控制条；外部（如播放结束、媒体键）暂停也走这条路径。
+    // 44.66 补充：队列页 OK 切歌后的缓冲瞬时暂停不展开（避免刚隐藏的控制栏被重新拉出）；
+    // 恢复播放后清除抑制，之后再真正暂停仍走常显。
     LaunchedEffect(state.isPlaying) {
-        if (!state.isPlaying) {
+        if (state.isPlaying) {
+            suppressPauseReveal = false
+        } else if (!suppressPauseReveal) {
             controlsVisible = true
             interactionEpoch++
+        }
+    }
+    // 抑制窗口定时兜底：即使切歌后 isPlaying 一直为 true（没走 false 分支），2 秒后也恢复暂停常显。
+    LaunchedEffect(suppressPauseReveal) {
+        if (suppressPauseReveal) {
+            delay(QUEUE_EXIT_PAUSE_SUPPRESS_MS)
+            suppressPauseReveal = false
         }
     }
     LaunchedEffect(state.queue.size, coverFlowVisible) {
