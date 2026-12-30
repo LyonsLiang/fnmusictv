@@ -196,7 +196,7 @@ private fun PlayerScreenContent(
     var controlsVisible by remember { mutableStateOf(chromeInitiallyVisible) }
     var coverFlowVisible by remember { mutableStateOf(queueInitiallyVisible) }
     var browseIndex by remember { mutableIntStateOf(state.queueIndex.coerceAtLeast(0)) }
-    // 队列页里「显示控制栏后焦点落哪」：进入队列页落队列按钮，封面层按 ↓ 唤出落随机播放。
+    // 队列页里「显示控制栏后焦点落哪」：进入队列页落当前曲封面卡片，封面层按 ↓ 唤出落随机播放。
     var revealToShuffle by remember { mutableStateOf(false) }
     // 竖向增益胶囊是否展开；展开时胶囊在控制栏内，焦点始终留在增益控件上。
     var gainExpanded by remember { mutableStateOf(gainInitiallyExpanded) }
@@ -220,6 +220,9 @@ private fun PlayerScreenContent(
     val latestGainExpanded by rememberUpdatedState(gainExpanded)
     val latestGainOpenLevel by rememberUpdatedState(gainOpenLevel)
     val latestOnGainPreview by rememberUpdatedState(callbacks.onGainPreview)
+    // 控制栏自动收起 effect 的 key 不含 queueIndex / queue：到点时用最新值回当前曲，避免自动切歌后落到旧曲。
+    val latestQueueIndex by rememberUpdatedState(state.queueIndex)
+    val latestQueueSize by rememberUpdatedState(state.queue.size)
     DisposableEffect(Unit) {
         onDispose {
             if (latestGainExpanded) latestOnGainPreview(latestGainOpenLevel)
@@ -283,12 +286,20 @@ private fun PlayerScreenContent(
         interactionEpoch++
     }
 
+    /** 队列页封面行在当前帧可能刚挂载：短重试直到拿到焦点，避免挂载前一次 requestFocus 静默失败。 */
+    suspend fun focusCoverRowWhenReady() {
+        repeat(6) {
+            if (runCatching { coverRowFocus.requestFocus() }.getOrDefault(false)) return
+            delay(40)
+        }
+    }
+
     fun enterCoverFlow() {
         if (state.queue.isEmpty()) return
         // 指针 / Air mouse 等非 D-pad 路径可能在展开时直接点开队列：按「未确认即取消」回退。
         if (gainExpanded) callbacks.onGainPreview(gainOpenLevel)
         gainExpanded = false
-        // 进入队列页：控制栏已显示、初始焦点在队列按钮（不是随机播放）。
+        // 进入队列页：控制栏保持显示，初始焦点落当前播放曲的封面卡片（不是队列按钮）。
         revealToShuffle = false
         controlsVisible = true
         returnFocusToQueue = false
@@ -334,7 +345,7 @@ private fun PlayerScreenContent(
         }
     }
 
-    /** 队列页封面层按 ↓：显示控制栏，焦点落随机播放（最左圆钮）。 */
+    /** 队列页封面层（控制栏隐藏）按 ↓：显示控制栏，焦点落随机播放（最左圆钮）。 */
     fun revealQueueControls() {
         revealToShuffle = true
         controlsVisible = true
@@ -439,12 +450,11 @@ private fun PlayerScreenContent(
     // 进入播放页：焦点落在根节点，此时按 OK 只呼出控制条，不切换播放。
     // 页面可能在淡入动画里，首帧焦点目标还没挂上，所以 1 秒内重试。
     LaunchedEffect(Unit) {
-        if (coverFlowVisible) {
-            // 预览 / 截图直接以队列页打开：焦点落控制栏（队列按钮）或封面行，不抢到根节点。
+        if (coverFlowVisible && state.queue.isNotEmpty()) {
+            // 预览 / 截图直接以队列页打开：焦点落当前播放曲的封面行，不抢到根节点。
             var attempts = 0
             while (attempts < 60) {
-                val target = if (controlsVisible) queueFocus else coverRowFocus
-                if (runCatching { target.requestFocus() }.isSuccess) break
+                if (runCatching { coverRowFocus.requestFocus() }.getOrDefault(false)) break
                 delay(50)
                 attempts++
             }
@@ -461,11 +471,14 @@ private fun PlayerScreenContent(
     LaunchedEffect(controlsVisible, coverFlowVisible) {
         when {
             coverFlowVisible && controlsVisible -> {
-                // 队列页控制栏显示：进入队列页 / 暂停唤醒 → 队列按钮；封面层按 ↓ 唤出 → 随机播放。
-                val target = if (revealToShuffle) shuffleFocus else queueFocus
-                runCatching { target.requestFocus() }
+                // 队列页控制栏显示：进入队列页 / 暂停唤醒 → 当前曲封面卡片；封面层按 ↓ 唤出 → 随机播放。
+                if (revealToShuffle) {
+                    runCatching { shuffleFocus.requestFocus() }
+                } else {
+                    focusCoverRowWhenReady()
+                }
             }
-            coverFlowVisible -> runCatching { coverRowFocus.requestFocus() }
+            coverFlowVisible -> focusCoverRowWhenReady()
             controlsVisible && returnFocusToQueue -> {
                 // 关闭播放列表：焦点回到打开它的队列按钮，而不是页面根节点。
                 returnFocusToQueue = false
@@ -490,9 +503,9 @@ private fun PlayerScreenContent(
                 controlsVisible = false
                 if (coverFlowVisible) {
                     revealToShuffle = false
-                    if (state.queue.isNotEmpty()) {
+                    if (latestQueueSize > 0) {
                         snapScroll = true
-                        browseIndex = state.queueIndex.coerceIn(state.queue.indices)
+                        browseIndex = latestQueueIndex.coerceIn(0, latestQueueSize - 1)
                     }
                 }
             }
@@ -583,6 +596,7 @@ private fun PlayerScreenContent(
                 }
                 if (coverFlowVisible) {
                     // 封面层（控制栏隐藏）按 ↓：显示底部控制栏，焦点落随机播放；其余按键交给封面流。
+                    // 控制栏可见时 ↓ 不在这里消费，交给封面行 focusProperties 的 down → 随机播放。
                     // 按上永远到不了卡片：控制栏内圆钮 / 队列按钮的 up 都是 Cancel 或圆钮行。
                     return@onPreviewKeyEvent if (event.key == Key.DirectionDown && !controlsVisible) {
                         revealQueueControls()
@@ -666,7 +680,10 @@ private fun PlayerScreenContent(
                 labelProgress = otherLabelsProvider,
                 labelSettled = otherCoversLabelSettled,
                 focusRequester = coverRowFocus,
-                // 队列页控制栏显示时焦点在控制栏，封面流不能抢焦点。
+                // 封面卡片按 ↓ → 随机播放圆钮（控制栏可见时直接落圆钮；隐藏时先由根节点唤出控制栏）。
+                downFocus = if (coverFlowVisible) shuffleFocus else FocusRequester.Cancel,
+                // 控制栏隐藏（焦点在封面卡片）时滚动后把焦点交回封面行；
+                // 关闭播放列表退场中，或控制栏显示、焦点在圆钮 / 队列按钮上时，封面流不能抢焦点。
                 requestFocusOnBrowse = coverFlowVisible && !controlsVisible,
                 snapScroll = snapScroll,
                 onMove = { delta ->

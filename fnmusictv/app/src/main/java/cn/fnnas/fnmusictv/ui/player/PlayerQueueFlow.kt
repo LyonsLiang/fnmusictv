@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -116,10 +117,12 @@ fun PlayerCoverFlow(
     labelProgress: () -> Float,
     labelSettled: Boolean,
     focusRequester: FocusRequester,
+    /** 封面行按 ↓ 的去向：队列页里指向随机播放圆钮；[FocusRequester.Cancel]（默认）表示无动作。 */
+    downFocus: FocusRequester = FocusRequester.Cancel,
     /**
      * 浏览时是否把焦点拉回封面行。
      * 关闭播放列表（coverFlowVisible=false）时列表还在退场动画里，不能再把焦点抢回去，
-     * 否则会盖掉「返回后焦点落回队列按钮」。
+     * 否则会盖掉「返回后焦点落回队列按钮」；队列页控制栏显示时焦点可能在圆钮 / 队列按钮上，同样不能抢。
      */
     requestFocusOnBrowse: Boolean = true,
     /** true = 本次浏览序号变化需要瞬时居中（收起控制栏回当前曲 / 模式重排 / 预览），不做滚动动画。 */
@@ -139,6 +142,9 @@ fun PlayerCoverFlow(
 ) {
     if (queue.isEmpty()) return
     BoxWithConstraints(modifier.fillMaxSize()) {
+        // 滚动 / 定位是异步的：完成时按「此刻」是否仍该把焦点交回封面行判断，
+        // 避免期间按 ↓ 进控制栏后，旧 requestFocusOnBrowse=true 又把焦点抢回封面行。
+        val latestRequestFocusOnBrowse by rememberUpdatedState(requestFocusOnBrowse)
         val density = LocalDensity.current
         // 与播放页左列封面同尺寸（Xbox 实测 540px），保证「大小不变」。
         // 中心仍落在 (屏宽/2, 0.414×屏高)：套用播放页封面的边长后，目标中心与旧版一致。
@@ -207,8 +213,9 @@ fun PlayerCoverFlow(
                 centerOnItem(listState, target)
             }
             // 滚动中可能被回收的 item 会带走焦点：滑完把焦点交回封面流这一行。
-            // 但关闭播放列表时（退场动画中）不要抢焦点，交给播放页的队列按钮。
-            if (requestFocusOnBrowse) {
+            // 但关闭播放列表时（退场动画中）不要抢焦点，交给播放页的队列按钮；
+            // 队列页控制栏显示时焦点可能在圆钮 / 队列按钮上，也不能抢。
+            if (latestRequestFocusOnBrowse) {
                 runCatching { focusRequester.requestFocus() }
             }
         }
@@ -251,7 +258,11 @@ fun PlayerCoverFlow(
                 .offset(y = coverTop - clipExtra)
                 .focusRequester(focusRequester)
                 // 封面层 ↑ 无动作（2026-12-30：不要从封面流跳到根节点 / 控制栏）。
-                .focusProperties { up = FocusRequester.Cancel }
+                // ↓ 由 downFocus 指定：队列页里落随机播放圆钮（控制栏隐藏时由 PlayerScreen 根节点先消费、先唤出控制栏）。
+                .focusProperties {
+                    up = FocusRequester.Cancel
+                    down = downFocus
+                }
                 .testTag("playerCoverRow")
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false

@@ -183,6 +183,8 @@ class PlayerModesUiTest {
     fun queuePageShowsControlBarWithTranslationHiddenAndQueueTabCurrent() {
         setPlayer(queueInitiallyVisible = true)
         advance(400)
+        // 进入队列页默认焦点在当前播放曲封面卡片（不再落队列按钮）。
+        rule.onNodeWithTag("playerCoverRow").assertIsFocused()
         // 圆钮行 5 个（翻译渐隐消失）；队列 tab 是当前页（selected 语义 + 31% 白泡泡）。
         node("随机播放").assertIsDisplayed()
         node("列表循环").assertIsSelected()
@@ -212,6 +214,21 @@ class PlayerModesUiTest {
         node("随机播放").assertIsSelected()
         node("列表循环").assertIsNotSelected()
         node("单曲循环").assertIsNotSelected()
+    }
+
+    @Test
+    fun enterQueuePageFocusesCurrentCoverWithControlsVisible() {
+        // 从播放页（控制栏可见）点队列 tab 进入：控制栏保持显示，默认焦点落当前曲封面卡片。
+        setPlayer()
+        node("播放队列").performClick()
+        advance(600)
+        rule.onNodeWithTag("playerCoverRow").assertIsFocused()
+        node("播放队列").assertIsSelected()
+        node("随机播放").assertIsDisplayed()
+        node("关闭译文").assertDoesNotExist()
+        // 封面卡片 ←/→ 只移动焦点，不切歌：selectedIndex 仍为 null。
+        press(Key.DirectionRight)
+        assertNull("左右键只移动焦点，不应切歌", selectedIndex)
     }
 
     @Test
