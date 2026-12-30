@@ -1,5 +1,15 @@
 # 变更记录
 
+## [未发布] — 2026-12-30 · 暂停图标预烘焙（消除运行时缩放发糊，`180e718`，44.61 补充）
+
+- **问题**：用户看对比图指出新包暂停图标发糊——`player_pause_badge.png` 原为 352×352 源图直拷，运行时缩放到 28dp，边缘发糊 / 硬锯齿。
+- **修法**（`res/drawable-nodpi/player_pause_badge.png`，提交 `180e718`，889 bytes）：按 `_work/icon-optimization` / `/vol2/1000/intel/agent/tmp/fnmusictv-icon-optimization-2026-12-23.md` §4.3，不再运行时缩放 352px 源图，改为 **28×28 预烘焙 alpha 蒙版（RGBA、RGB 纯白 + alpha、LANCZOS）**。首次直 LANCZOS 后笔画比参考细，再按参考覆盖率补偿：源 alpha 用 `MaxFilter(5)` 外扩 2px 后降采样到 28（`_work/scale_player_icons.py` 加 `dilate=2`，仓库外）。渲染仍为 `ColorFilter.tint(Color.White)` + `.alpha(0.92)`，28dp 与 28px 1:1、无父层缩放；时间 / 拇指 / 已播放条等几何逻辑未改。
+- **验证**（2026-12-30 10:18–10:26，真机 1920×1080，音量 0）：`44-paused-0052-bake2.png` 暂停 `00:52` / `-02:44`，图标 bbox x=559..586 / y=922..949（**28×28**，上轮抗锯齿 bbox 27×28）、中心 (573.0, 936.0)、距已播放时间右缘 17px（布局 16px）、峰值 240.1；拇指 x=506..508（宽 3）/ y=896..911（高 16）；轨道 y=897..910（高 14）；已播放条右端 x=505、逐行 gap=0、满高 14/14；已播放时间中心 x=507.0（相对拇指加权中心 +0.04px）；时间 / 剩余峰值 241.1；`measure_player_pause.py --check` 暂停 11/11；`43-paused-early-bake2.png`（`00:01` / `-03:35`）图标 28×28、脚本 11/11。清晰度对照（4 组 8× 放大）：`compare-icon-bake-8x.png`（旧运行时缩放 / 直 LANCZOS / 预烘焙 + 外扩 2px / 参考图）；覆盖率（alpha 等价和）参考 ≈293、本轮 ≈278、直 LANCZOS ≈238、旧运行时 ≈252；面板对比 `compare-control-bar-bake.png`。
+- **测试**：资源变更后重跑全量仍 **192 例 = 190 通过 + 2 跳过**（40 个测试类，0 失败 / 0 错误）。
+- **产物**：APK `_work/apk/fnmusictv-0.1.2-paused-badge-icon-2026-12-30.apk`（24,485,323 bytes，SHA-256 `6928f50951d30637fdeab2778e8b67add34c7936cddd52d4405d4b0f68917507`，release / 0.1.2 / versionCode 3；含 `3e1de65` + `180e718`；已装电视 + AOT `arm: [status=speed]`，设备内 `base.apk` SHA 一致；电视已收尾（主页「主页」默认顶部、音量 0、`stay_on_while_plugged_in=0`、关屏 Asleep））；上一测试包 `_work/apk/fnmusictv-0.1.2-player-paused-badge-2026-12-30.apk`（`2053264a…a6174`）已被本包取代；正式包仍 0.1.2 / ui80。
+- **证据**：`_work/player-paused-icon-2026-12-30/verify/`（`43-paused-early-bake2.png`、`44-paused-0052-bake2.png`、`compare-icon-bake-8x.png`、`compare-control-bar-bake.png`、`measure-44-paused-0052-bake2.txt`、`icon-dilation-variants-8x.png`、`crop-44-time-icon-4x.png`；首轮 `27/28/29` 与旧参考保留在 `reference/`）。
+- **状态**：本地提交 `180e718`，**未 push、未发版**；正式包仍 0.1.2 / ui80；qa-device 44.61 补充、design-spec v32 / §8、交接 `handoff-session-player-paused-badge-2026-12-30.md`。仍保留上一轮已知边界（结尾处 elapsed / remaining 重叠、图标夹到轨道右端）；时间 / 拇指 / 已播放条等几何逻辑未改。
+
 ## [未发布] — 2026-12-30 · 播放页暂停态整改（时间补零 / 28×28 暂停图标 / 拇指 3×16 / 已播放条左圆右直 / 时间亮度 0.92，`3e1de65`，44.61）
 
 - **问题**：用户对比当前暂停画面与参考图，发现 5 处差异：时间未补零（`0:10` / `-3:26`）；暂停时已播放时间右侧缺 28×28 暂停图标；拇指 4×16 且 `drawLine + Round` 实际可见高 20px；已播放条右端圆头收口在拇指左侧留下暗楔形缺口；时间白 72% 明显暗于参考（约 90%+ 白）。
