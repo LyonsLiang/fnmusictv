@@ -20,11 +20,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,7 +58,34 @@ data class HomeCallbacks(
     val onAlbumPlay: (Album) -> Unit,
     val onTrackClick: (Track) -> Unit,
     val onNavSelect: (NavTarget) -> Unit,
+    /**
+     * 用户点开首页某张卡片时上报它的 key（`hero:<HeroCard.id>` / `recent:<album.guid>` /
+     * `new:<album.guid>` / `favorite:<track.guid>`）：返回首页时据此把焦点还原到这张卡。
+     * 带默认值，预览 / 截图里的 HomeContent 调用无需改动。
+     */
+    val onHomeCardActivated: (String) -> Unit = {},
 )
+
+/** 首页分区标题（同时作为 sectionTops / activeSection 的 key，以及焦点还原时定位分区用）。 */
+private const val SectionHero = "专属精选推荐"
+private const val SectionRecent = "最近播放"
+private const val SectionNew = "最新发行"
+private const val SectionFavorite = "喜爱歌曲"
+
+/** 卡片焦点 key 前缀，与 [HomeCallbacks.onHomeCardActivated] / AppViewModel.homeReturnFocus 对应。 */
+private const val HeroKeyPrefix = "hero:"
+private const val RecentKeyPrefix = "recent:"
+private const val NewKeyPrefix = "new:"
+private const val FavoriteKeyPrefix = "favorite:"
+
+/** 焦点 key → 所在分区标题：还原时等该分区首帧量好位置再请求焦点，focusSection 才能把页滚到对应分区。 */
+private fun sectionOfFocusKey(key: String): String? = when {
+    key.startsWith(HeroKeyPrefix) -> SectionHero
+    key.startsWith(RecentKeyPrefix) -> SectionRecent
+    key.startsWith(NewKeyPrefix) -> SectionNew
+    key.startsWith(FavoriteKeyPrefix) -> SectionFavorite
+    else -> null
+}
 
 /** 参考图里「当前聚焦分区」的标题会变白，并把该区标题滚到 y≈300。 */
 private const val SectionAnchorY = 299
@@ -98,6 +127,10 @@ fun HomeContent(
     selectedNav: NavTarget,
     navFocusTick: Int = 0,
     callbacks: HomeCallbacks,
+    /** 从首页点开卡片后返回时待还原的卡片 key（见 [HomeCallbacks.onHomeCardActivated]）；null = 正常入场。 */
+    restoreFocusKey: String? = null,
+    /** 待还原 key 已处理完（成功还原 / 卡已不在首页数据 / 回退顶栏）时回调，由调用方清掉待还原 key。 */
+    onRestoreFocusConsumed: () -> Unit = {},
 ) {
     val pageScroll = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -107,7 +140,35 @@ fun HomeContent(
     val firstHeroFocus = remember { FocusRequester() }
     var navFocused by remember { mutableStateOf(false) }
     val sectionTops = remember { mutableStateMapOf<String, Int>() }
-    var activeSection by remember { mutableStateOf<String?>("专属精选推荐") }
+    var activeSection by remember { mutableStateOf<String?>(SectionHero) }
+
+    // 各卡片行的 FocusRequester 提升到页面级：返回首页时按 key 找回刚才点开的那张卡直接请求焦点。
+    // 行内卡片另用 key(id / guid) 绑定节点：home 刷新导致顺序变化时，已聚焦的那张卡节点跟着走、不丢焦点。
+    val heroIds = home.heroCards.map { it.id }
+    val recentIds = home.recentAlbums.map { it.guid }
+    val newIds = home.newAlbums.map { it.guid }
+    val favoriteIds = home.favorites.take(20).map { it.guid }
+    val heroFocus = remember(heroIds) {
+        home.heroCards.mapIndexed { index, _ -> if (index == 0) firstHeroFocus else FocusRequester() }
+    }
+    val recentFocus = remember(recentIds) { home.recentAlbums.map { FocusRequester() } }
+    val newFocus = remember(newIds) { home.newAlbums.map { FocusRequester() } }
+    val favoriteFocus = remember(favoriteIds) { home.favorites.take(20).map { FocusRequester() } }
+
+    // 卡片 key → requester（与上面的行一一对应；喜爱歌曲只覆盖实际渲染的前 20 首）。
+    val cardFocus: Map<String, FocusRequester> = remember(
+        heroIds, recentIds, newIds, favoriteIds, heroFocus, recentFocus, newFocus, favoriteFocus,
+    ) {
+        buildMap {
+            home.heroCards.forEachIndexed { index, card -> put("$HeroKeyPrefix${card.id}", heroFocus[index]) }
+            home.recentAlbums.forEachIndexed { index, album -> put("$RecentKeyPrefix${album.guid}", recentFocus[index]) }
+            home.newAlbums.forEachIndexed { index, album -> put("$NewKeyPrefix${album.guid}", newFocus[index]) }
+            home.favorites.take(20).forEachIndexed { index, track -> put("$FavoriteKeyPrefix${track.guid}", favoriteFocus[index]) }
+        }
+    }
+    // 返回首页时 closeOverlay 可能同时触发一次首页数据刷新（>5s 才刷）：重试期间始终按最新映射找卡，
+    // 避免刷新换了 requester 后还拿着旧对象请求焦点、误回退到顶栏。
+    val latestCardFocus by rememberUpdatedState(cardFocus)
 
     // 双击返回键的落点（AppRoot 的 vm.jumpToTopNav 触发）：焦点挪到顶栏「主页」。
     // 挂到顶栏容器的 onFocusChanged 会顺带把页面滚回顶部（见下），正好符合「回到顶部导航栏」。
@@ -121,6 +182,35 @@ fun HomeContent(
     }
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
+        // 从首页点开卡片后返回：优先把焦点还原到刚才那张卡（而不是顶栏「主页」）。
+        // key 在点开卡片前已写入；HomeContent 只会在 overlay / 播放页关闭后重新组合，所以这里读到的是本次返回的落点。
+        val key = restoreFocusKey
+        val target = key?.let { cardFocus[it] }
+        if (target != null) {
+            val section = sectionOfFocusKey(key)
+            var restored = false
+            // 等首帧挂载 + 布局完成再请求：节点还没挂上时 requestFocus 返回 false；
+            // 分区的 sectionTops 也要等首帧 onGloballyPositioned 量好，否则 focusSection 拿不到锚点、页面不会滚过去。
+            for (attempt in 0 until 6) {
+                kotlinx.coroutines.delay(if (attempt == 0) 80 else 60)
+                // 重试期间用户已把焦点移回顶栏（返回 / 双击返回）：放弃还原，不能把焦点再抢回卡片。
+                if (navFocused) break
+                if (section != null && sectionTops[section] == null) continue
+                // 数据刷新可能把这张卡移除或换了 requester：用最新映射里的 requester。
+                val currentTarget = latestCardFocus[key]
+                if (currentTarget == null) break
+                if (runCatching { currentTarget.requestFocus() }.getOrDefault(false)) {
+                    restored = true
+                    break
+                }
+            }
+            if (restored) {
+                onRestoreFocusConsumed()
+                return@LaunchedEffect
+            }
+        }
+        // 冷启动 / 卡片已不在首页数据 / 还原失败：清掉待还原 key，回退到原有顶栏「主页」焦点循环。
+        if (key != null) onRestoreFocusConsumed()
         // 等窗口拿到焦点后再把焦点放到「主页」；
         // 若用户已经手动移动焦点（navFocused=false 但焦点在别处），循环会自然结束。
         var tries = 0
@@ -176,40 +266,60 @@ fun HomeContent(
         Column(Modifier.fillMaxSize().verticalScroll(pageScroll)) {
             Spacer(Modifier.height(201.dp))
             SectionHeaderTracked(
-                title = "专属精选推荐",
-                active = activeSection == "专属精选推荐",
-                onPositioned = { sectionTops["专属精选推荐"] = it },
+                title = SectionHero,
+                active = activeSection == SectionHero,
+                onPositioned = { sectionTops[SectionHero] = it },
             )
             Spacer(Modifier.height(12.dp))
-            HeroRow(home, callbacks, firstHeroFocus, navHomeFocus, viewport, onFocus = { focusSection("专属精选推荐", scroll = false) }) {
+            HeroRow(home, callbacks, heroFocus, navHomeFocus, viewport, onFocus = { focusSection(SectionHero, scroll = false) }) {
                 pageScroll.animateScrollTo(it)
             }
             // 行自身已含 38×2 的预留空间，这里只补足「视觉间距 60」的余下部分。
             Spacer(Modifier.height(22.dp))
             SectionHeaderTracked(
-                title = "最近播放",
-                active = activeSection == "最近播放",
-                onPositioned = { sectionTops["最近播放"] = it },
+                title = SectionRecent,
+                active = activeSection == SectionRecent,
+                onPositioned = { sectionTops[SectionRecent] = it },
             )
             Spacer(Modifier.height(13.dp))
-            AlbumRow(home.recentAlbums, callbacks, viewport, onFocus = { focusSection("最近播放", scroll = true) })
+            AlbumRow(
+                albums = home.recentAlbums,
+                rowKeyPrefix = RecentKeyPrefix,
+                callbacks = callbacks,
+                focusRequesters = recentFocus,
+                viewport = viewport,
+                onFocus = { focusSection(SectionRecent, scroll = true) },
+            )
             // 方卡行自身含 26×2 的预留空间，补足视觉间距 60。
             Spacer(Modifier.height(34.dp))
             SectionHeaderTracked(
-                title = "最新发行",
-                active = activeSection == "最新发行",
-                onPositioned = { sectionTops["最新发行"] = it },
+                title = SectionNew,
+                active = activeSection == SectionNew,
+                onPositioned = { sectionTops[SectionNew] = it },
             )
             Spacer(Modifier.height(13.dp))
-            AlbumRow(home.newAlbums, callbacks, viewport, onFocus = { focusSection("最新发行", scroll = true) })
+            AlbumRow(
+                albums = home.newAlbums,
+                rowKeyPrefix = NewKeyPrefix,
+                callbacks = callbacks,
+                focusRequesters = newFocus,
+                viewport = viewport,
+                onFocus = { focusSection(SectionNew, scroll = true) },
+            )
             Spacer(Modifier.height(34.dp))
             SectionHeaderTracked(
-                title = "喜爱歌曲",
-                active = activeSection == "喜爱歌曲",
-                onPositioned = { sectionTops["喜爱歌曲"] = it },
+                title = SectionFavorite,
+                active = activeSection == SectionFavorite,
+                onPositioned = { sectionTops[SectionFavorite] = it },
             )
             Spacer(Modifier.height(13.dp))
-            TrackRow(home.favorites, callbacks, viewport, onFocus = { focusSection("喜爱歌曲", scroll = true) })
+            TrackRow(
+                tracks = home.favorites,
+                callbacks = callbacks,
+                focusRequesters = favoriteFocus,
+                viewport = viewport,
+                onFocus = { focusSection(SectionFavorite, scroll = true) },
+            )
             Spacer(Modifier.height(177.dp))
         }
 
@@ -273,7 +383,7 @@ private fun SectionHeaderTracked(
 private fun HeroRow(
     home: HomeData,
     callbacks: HomeCallbacks,
-    firstFocus: FocusRequester,
+    focusRequesters: List<FocusRequester>,
     navFocus: FocusRequester,
     viewport: Int,
     onFocus: () -> Unit,
@@ -288,27 +398,40 @@ private fun HeroRow(
         horizontalArrangement = Arrangement.spacedBy(40.dp),
     ) {
         home.heroCards.forEachIndexed { index, card ->
-            val requester = if (index == 0) firstFocus else remember(index) { FocusRequester() }
-            Box(
-                Modifier.onFocusChanged {
-                    if (it.hasFocus) {
-                        onFocus()
-                        scope.launch {
-                            scroll.revealCard(index, cardWidth = 410, gap = 40, viewport = viewport)
-                            scrollPageTo(0)
+            // 按卡 id 作 key：返回首页时 home 刷新若改变 hero 列表，已聚焦的那张卡节点跟着走、不丢焦点。
+            key(card.id) {
+                val requester = focusRequesters[index]
+                Box(
+                    Modifier.onFocusChanged {
+                        if (it.hasFocus) {
+                            onFocus()
+                            scope.launch {
+                                scroll.revealCard(index, cardWidth = 410, gap = 40, viewport = viewport)
+                                scrollPageTo(0)
+                            }
                         }
                     }
+                ) {
+                    // 第一行卡片按 ↑ 回到顶部导航栏（显式指定，几何搜索在这条边上不可靠）。
+                    HeroCardView(card, requester, index, upFocus = navFocus) {
+                        callbacks.onHomeCardActivated("$HeroKeyPrefix${card.id}")
+                        callbacks.onHeroClick(index)
+                    }
                 }
-            ) {
-                // 第一行卡片按 ↑ 回到顶部导航栏（显式指定，几何搜索在这条边上不可靠）。
-                HeroCardView(card, requester, index, upFocus = navFocus) { callbacks.onHeroClick(index) }
             }
         }
     }
 }
 
 @Composable
-private fun AlbumRow(albums: List<Album>, callbacks: HomeCallbacks, viewport: Int, onFocus: () -> Unit) {
+private fun AlbumRow(
+    albums: List<Album>,
+    rowKeyPrefix: String,
+    callbacks: HomeCallbacks,
+    focusRequesters: List<FocusRequester>,
+    viewport: Int,
+    onFocus: () -> Unit,
+) {
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     Row(
@@ -318,31 +441,44 @@ private fun AlbumRow(albums: List<Album>, callbacks: HomeCallbacks, viewport: In
         horizontalArrangement = Arrangement.spacedBy(38.dp),
     ) {
         albums.forEachIndexed { index, album ->
-            val requester = remember(index, album.guid) { FocusRequester() }
-            Box(
-                Modifier.onFocusChanged {
-                    if (it.hasFocus) {
-                        onFocus()
-                        scope.launch {
-                            scroll.revealCard(index, cardWidth = 322, gap = 38, viewport = viewport)
+            // 按专辑 guid 作 key：返回首页时 home 刷新若改变排序（例如刚播放的专辑被挪到前面），
+            // 已聚焦的那张卡节点跟着走、焦点仍留在同一张专辑上。
+            key(album.guid) {
+                val requester = focusRequesters[index]
+                Box(
+                    Modifier.onFocusChanged {
+                        if (it.hasFocus) {
+                            onFocus()
+                            scope.launch {
+                                scroll.revealCard(index, cardWidth = 322, gap = 38, viewport = viewport)
+                            }
                         }
                     }
+                ) {
+                    MediaCard(
+                        title = album.name,
+                        subtitle = album.artistLine,
+                        imageUrl = FnHttp.coverUrl(album.coverId, 600),
+                        focusRequester = requester,
+                        onClick = {
+                            callbacks.onHomeCardActivated("$rowKeyPrefix${album.guid}")
+                            callbacks.onAlbumClick(album)
+                        },
+                    )
                 }
-            ) {
-                MediaCard(
-                    title = album.name,
-                    subtitle = album.artistLine,
-                    imageUrl = FnHttp.coverUrl(album.coverId, 600),
-                    focusRequester = requester,
-                    onClick = { callbacks.onAlbumClick(album) },
-                )
             }
         }
     }
 }
 
 @Composable
-private fun TrackRow(tracks: List<Track>, callbacks: HomeCallbacks, viewport: Int, onFocus: () -> Unit) {
+private fun TrackRow(
+    tracks: List<Track>,
+    callbacks: HomeCallbacks,
+    focusRequesters: List<FocusRequester>,
+    viewport: Int,
+    onFocus: () -> Unit,
+) {
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     if (tracks.isEmpty()) {
@@ -358,24 +494,29 @@ private fun TrackRow(tracks: List<Track>, callbacks: HomeCallbacks, viewport: In
         horizontalArrangement = Arrangement.spacedBy(38.dp),
     ) {
         tracks.take(20).forEachIndexed { index, track ->
-            val requester = remember(index, track.guid) { FocusRequester() }
-            Box(
-                Modifier.onFocusChanged {
-                    if (it.hasFocus) {
-                        onFocus()
-                        scope.launch {
-                            scroll.revealCard(index, cardWidth = 322, gap = 38, viewport = viewport)
+            key(track.guid) {
+                val requester = focusRequesters[index]
+                Box(
+                    Modifier.onFocusChanged {
+                        if (it.hasFocus) {
+                            onFocus()
+                            scope.launch {
+                                scroll.revealCard(index, cardWidth = 322, gap = 38, viewport = viewport)
+                            }
                         }
                     }
+                ) {
+                    MediaCard(
+                        title = track.title,
+                        subtitle = track.artistLine,
+                        imageUrl = FnHttp.coverUrl(track.coverId, 600),
+                        focusRequester = requester,
+                        onClick = {
+                            callbacks.onHomeCardActivated("$FavoriteKeyPrefix${track.guid}")
+                            callbacks.onTrackClick(track)
+                        },
+                    )
                 }
-            ) {
-                MediaCard(
-                    title = track.title,
-                    subtitle = track.artistLine,
-                    imageUrl = FnHttp.coverUrl(track.coverId, 600),
-                    focusRequester = requester,
-                    onClick = { callbacks.onTrackClick(track) },
-                )
             }
         }
     }

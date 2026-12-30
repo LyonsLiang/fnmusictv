@@ -299,6 +299,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** 从资料库打开详情页时记下是哪一张卡；返回时把焦点放回这张卡（与「双击回顶栏」区分开）。 */
     var libraryFocusKey by mutableStateOf<String?>(null)
 
+    /**
+     * 从首页点开卡片（hero 卡 / 最近播放 / 最新发行 / 喜爱歌曲曲目）时记下被点卡的 key；
+     * 返回首页时 HomeContent 按它把焦点放回那张卡，而不是顶栏「主页」。
+     *
+     * 顶栏换根（[selectNav]）、双击返回落顶栏（[jumpToTopNav]）、退出 / 重新登录时清空；
+     * 关闭 overlay / 关闭播放页回首页时**保留**（那正是需要还原卡片的路径）。
+     */
+    var homeReturnFocus by mutableStateOf<String?>(null)
+
     /** 资料库打开详情前的滚动位置（分区 + 首项 index/offset）：返回时用它初始化 LazyGrid/List，
      *  避免先画在顶部、再 scrollToItem 造成的画面上下窜动。 */
     var libraryScroll by mutableStateOf<LibraryScroll?>(null)
@@ -777,6 +786,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         nav = cn.fnnas.fnmusictv.ui.components.NavTarget.Home
         openPlayer = false
         playerReturn = null
+        homeReturnFocus = null
         artistReturns = emptyMap()
         onLoggedInLibrary()
         // 2026-12-28：手动登录成功后同样刷新一次播放计数快照（本进程内仅在冷启动 / 登录成功时各拉一次）。
@@ -821,6 +831,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             home = null
             detailBackStack.clear()
             playerReturn = null
+            homeReturnFocus = null
             artistReturns = emptyMap()
             // 2026-12-28：退出登录清空播放计数，并让在途的旧请求结果失效（见 [refreshPlayCounts]）。
             playCountsRequest++
@@ -849,6 +860,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         nav = target
         // 换根后旧详情页的返回快照不再适用（与 libraryFocusKey 同一类清理，避免陈旧快照抢焦点）。
         playerReturn = null
+        homeReturnFocus = null
         artistReturns = emptyMap()
         if (target == cn.fnnas.fnmusictv.ui.components.NavTarget.Library) {
             librarySection = 0
@@ -1309,6 +1321,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         libraryFocusKey = null
         // 详情页的播放返回快照同样作废：落点是顶栏，返回后不能再把焦点抢回旧行。
         playerReturn = null
+        // 首页同样：双击返回的落点是顶栏「主页」，不能再把焦点还原到刚才点开的卡片。
+        homeReturnFocus = null
         artistReturns = emptyMap()
         while (overlay is Overlay.Album || overlay is Overlay.Artist || overlay is Overlay.Playlist) {
             if (detailBackStack.isEmpty()) {
