@@ -336,6 +336,7 @@ private fun AppRootContent(vm: AppViewModel) {
                             gainLevel = vm.gainLevel,
                             showTranslation = vm.showTranslation,
                             showLyrics = vm.showLyrics,
+                            favoriteToast = vm.favoriteToast,
                         ),
                         callbacks = cn.fnnas.fnmusictv.ui.screens.PlayerCallbacks(
                             onToggle = { vm.player.toggle() },
@@ -349,6 +350,7 @@ private fun AppRootContent(vm: AppViewModel) {
                                     vm.toggleFavorite(track)
                                 }
                             },
+                            onDismissFavoriteToast = { vm.dismissFavoriteToast() },
                             onSelectQueueIndex = { index -> vm.player.playAt(index) },
                             onGainStep = { delta -> vm.stepGainLevel(delta) },
                             onGainPreview = { level -> vm.previewGainLevel(level) },

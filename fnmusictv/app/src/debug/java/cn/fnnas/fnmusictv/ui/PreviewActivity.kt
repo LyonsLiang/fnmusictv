@@ -15,6 +15,8 @@ import androidx.compose.ui.Modifier
 import cn.fnnas.fnmusictv.data.LyricLine
 import cn.fnnas.fnmusictv.player.PlayMode
 import cn.fnnas.fnmusictv.ui.components.NavTarget
+import cn.fnnas.fnmusictv.ui.player.FavoriteToast
+import cn.fnnas.fnmusictv.ui.player.FavoriteToastKind
 import cn.fnnas.fnmusictv.ui.screens.AlbumScreen
 import cn.fnnas.fnmusictv.ui.screens.ArtistScreen
 import cn.fnnas.fnmusictv.ui.screens.HomeCallbacks
@@ -410,6 +412,105 @@ class PreviewActivity : ComponentActivity() {
                             queueInitiallyVisible = true,
                         )
                     }
+
+                    // 2026-12-30 右上角收藏提示（成功 / 取消成功 / 失败），用于离线截图和真机目视。
+                    "playerfavoritetoast" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = MockData.tracks.first(),
+                            lyrics = MockData.lyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 0,
+                            positionMs = { 21_000L },
+                            durationMs = 245_000,
+                            isPlaying = true,
+                            favoriteToast = FavoriteToast(FavoriteToastKind.Added, 1),
+                        ),
+                        favoriteToastAutoHide = false,
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onSelectPlayMode = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                    )
+
+                    "playerfavoriteremoved" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = MockData.tracks.getOrNull(4) ?: MockData.tracks.first(),
+                            lyrics = MockData.lyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 4,
+                            positionMs = { 28_000L },
+                            durationMs = 245_000,
+                            isPlaying = true,
+                            favoriteToast = FavoriteToast(FavoriteToastKind.Removed, 2),
+                        ),
+                        favoriteToastAutoHide = false,
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onSelectPlayMode = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                    )
+
+                    "playerfavoritefailed" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = MockData.tracks.first(),
+                            lyrics = MockData.lyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 0,
+                            positionMs = { 21_000L },
+                            durationMs = 245_000,
+                            isPlaying = true,
+                            favoriteToast = FavoriteToast(FavoriteToastKind.Failed, 3),
+                        ),
+                        favoriteToastAutoHide = false,
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onSelectPlayMode = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                    )
+
+                    "playerqueuetoast" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = MockData.tracks.getOrNull(2),
+                            lyrics = MockData.lyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 2,
+                            queueTitle = "为你精选",
+                            positionMs = { 98_000L },
+                            durationMs = 245_000,
+                            isPlaying = true,
+                            favoriteToast = FavoriteToast(FavoriteToastKind.Added, 4),
+                        ),
+                        favoriteToastAutoHide = false,
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onSelectPlayMode = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                        queueInitiallyVisible = true,
+                    )
 
                     "login" -> cn.fnnas.fnmusictv.ui.screens.LoginScreen(
                         initial = cn.fnnas.fnmusictv.ui.screens.LoginFormState(

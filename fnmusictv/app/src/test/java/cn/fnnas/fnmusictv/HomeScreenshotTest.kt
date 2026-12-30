@@ -55,6 +55,19 @@ class HomeScreenshotTest {
     @Test
     fun renderPlayerQueueShuffle() = render("playerqueueshuffle", 4000)
 
+    // 2026-12-30 右上角收藏提示（成功 / 取消成功 / 失败）+ 队列页提示。
+    @Test
+    fun renderPlayerFavoriteToast() = render("playerfavoritetoast", 300)
+
+    @Test
+    fun renderPlayerFavoriteRemoved() = render("playerfavoriteremoved", 300)
+
+    @Test
+    fun renderPlayerFavoriteFailed() = render("playerfavoritefailed", 300)
+
+    @Test
+    fun renderPlayerQueueToast() = render("playerqueuetoast", 300)
+
     @Test
     fun renderPlayerGain0() = render("playergain0")
 

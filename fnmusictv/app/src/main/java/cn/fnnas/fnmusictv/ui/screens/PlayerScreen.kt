@@ -62,11 +62,14 @@ import cn.fnnas.fnmusictv.data.LyricLine
 import cn.fnnas.fnmusictv.data.Track
 import cn.fnnas.fnmusictv.player.PlayMode
 import cn.fnnas.fnmusictv.ui.components.StretchedText
+import cn.fnnas.fnmusictv.ui.player.FavoriteToast
+import cn.fnnas.fnmusictv.ui.player.FavoriteToastMetrics
 import cn.fnnas.fnmusictv.ui.player.PlayerArtworkPlaceholder
 import cn.fnnas.fnmusictv.ui.player.PlayerBackdrop
 import cn.fnnas.fnmusictv.ui.player.PlayerColors
 import cn.fnnas.fnmusictv.ui.player.PlayerControlBar
 import cn.fnnas.fnmusictv.ui.player.PlayerCoverFlow
+import cn.fnnas.fnmusictv.ui.player.PlayerFavoriteToastHost
 import cn.fnnas.fnmusictv.ui.player.PlayerFontFamily
 import cn.fnnas.fnmusictv.ui.player.PlayerLyrics
 import cn.fnnas.fnmusictv.ui.player.PlayerMetrics
@@ -98,6 +101,8 @@ data class PlayerUiState(
     val showTranslation: Boolean = true,
     /** 是否显示歌词（来自全局设置；关闭时右侧歌词隐藏，左侧封面+歌名/歌手/波形整体水平移到屏幕中线）。 */
     val showLyrics: Boolean = true,
+    /** 右上角收藏提示（由 AppViewModel 触发；null = 无提示）。 */
+    val favoriteToast: FavoriteToast? = null,
 )
 
 /** 播放页向外抛的所有动作。 */
@@ -120,6 +125,8 @@ data class PlayerCallbacks(
     val onGainCommit: () -> Unit = {},
     val onToggleTranslation: () -> Unit = {},
     val onToggleLyrics: () -> Unit = {},
+    /** 切歌 / 进出队列页 / 离开播放页时清掉收藏提示，避免重进播放页时重放。 */
+    val onDismissFavoriteToast: () -> Unit = {},
 )
 
 /** 封面流入场进度归零的判定阈值（与回声台同一个数）。 */
@@ -149,6 +156,8 @@ fun PlayerScreen(
     gainInitiallyExpanded: Boolean = false,
     /** 仅预览/截图用：是否直接以「队列页（封面流）」状态打开。正常进入时为 false。 */
     queueInitiallyVisible: Boolean = false,
+    /** 仅预览/截图用：收藏提示是否自动淡出（false = 停留，便于截到稳定画面）。正常为 true。 */
+    favoriteToastAutoHide: Boolean = true,
 ) {
     // 用户指定：播放页的英文（纯拉丁）用 SF Pro 700，其余页面 500。
     androidx.compose.runtime.CompositionLocalProvider(
@@ -160,6 +169,7 @@ fun PlayerScreen(
             chromeInitiallyVisible = chromeInitiallyVisible,
             gainInitiallyExpanded = gainInitiallyExpanded,
             queueInitiallyVisible = queueInitiallyVisible,
+            favoriteToastAutoHide = favoriteToastAutoHide,
         )
     }
 }
@@ -171,6 +181,7 @@ private fun PlayerScreenContent(
     chromeInitiallyVisible: Boolean = true,
     gainInitiallyExpanded: Boolean = false,
     queueInitiallyVisible: Boolean = false,
+    favoriteToastAutoHide: Boolean = true,
 ) {
     val track = state.track
     val coverUrl = FnHttp.coverUrl(track?.coverId, 1000)
@@ -213,6 +224,15 @@ private fun PlayerScreenContent(
         onDispose {
             if (latestGainExpanded) latestOnGainPreview(latestGainOpenLevel)
         }
+    }
+
+    // 2026-12-30 收藏提示：切歌 / 打开队列 / 从队列返回 / 离开播放页都立刻淡出。
+    // 这里只清 VM 请求，真正的淡出动画由 PlayerFavoriteToastHost 负责。
+    val latestOnDismissFavoriteToast by rememberUpdatedState(callbacks.onDismissFavoriteToast)
+    LaunchedEffect(state.track?.guid) { latestOnDismissFavoriteToast() }
+    LaunchedEffect(coverFlowVisible) { latestOnDismissFavoriteToast() }
+    DisposableEffect(Unit) {
+        onDispose { latestOnDismissFavoriteToast() }
     }
 
     val playerFocus = remember { FocusRequester() }
@@ -726,6 +746,19 @@ private fun PlayerScreenContent(
                 onGainStep = { delta -> callbacks.onGainStep(delta) },
             )
         }
+
+        // 2026-12-30 右上角收藏提示：右缘 x=1840、顶 y=58（参考图边缘 y≈57.5），画在控制条之上、不参与焦点。
+        // 播放页与队列页共用同一宿主；切歌 / 进出队列 / 离开播放页时由上面的 effect 清掉请求。
+        PlayerFavoriteToastHost(
+            request = state.favoriteToast,
+            autoHide = favoriteToastAutoHide,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(
+                    x = -FavoriteToastMetrics.SCREEN_END,
+                    y = FavoriteToastMetrics.SCREEN_TOP,
+                ),
+        )
     }
 }
 

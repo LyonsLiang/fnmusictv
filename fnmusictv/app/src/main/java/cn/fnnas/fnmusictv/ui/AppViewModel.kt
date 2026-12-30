@@ -23,6 +23,8 @@ import cn.fnnas.fnmusictv.data.playlistsForDisplay
 import cn.fnnas.fnmusictv.data.playlistsForPicker
 import cn.fnnas.fnmusictv.player.PlayerController
 import cn.fnnas.fnmusictv.ui.components.ArtworkTone
+import cn.fnnas.fnmusictv.ui.player.FavoriteToast
+import cn.fnnas.fnmusictv.ui.player.FavoriteToastKind
 import cn.fnnas.fnmusictv.ui.screens.AlbumMetrics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -312,9 +314,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     var openPlayer by mutableStateOf(false)
     var toast by mutableStateOf<String?>(null)
+
+    /**
+     * 播放页 / 队列页收藏圆钮的右上角提示（2026-12-30 新增）。
+     * 点击即写入（乐观更新）；接口失败时回滚星标并改成失败提示；离开播放页 / 切歌 / 进出队列页时清空。
+     */
+    var favoriteToast by mutableStateOf<FavoriteToast?>(null)
+        private set
+    private var favoriteToastSeq = 0L
+
     var dialog by mutableStateOf<DialogState?>(null)
 
     private var pendingAddTracks: List<String> = emptyList()
+
+    private fun showFavoriteToast(kind: FavoriteToastKind) {
+        favoriteToast = FavoriteToast(kind, ++favoriteToastSeq)
+    }
+
+    /** 播放页提示立刻收起（切歌 / 进出队列页 / 离开播放页 / 控件销毁时由 UI 调用）。 */
+    fun dismissFavoriteToast() {
+        if (favoriteToast != null) favoriteToast = null
+    }
 
     fun showAlbumMenu(album: cn.fnnas.fnmusictv.data.Album, tracks: List<cn.fnnas.fnmusictv.data.Track>) {
         val items = mutableListOf(
@@ -1194,6 +1214,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleFavorite(track: cn.fnnas.fnmusictv.data.Track) {
         val target = !track.isFavorite
+        // 只给播放页 / 队列页的收藏圆钮用右上角提示卡（见 FavoriteToast.kt）；
+        // 其它收藏入口（整张专辑、「喜爱歌曲」移除）仍走各自的底部 toast。
+        showFavoriteToast(if (target) FavoriteToastKind.Added else FavoriteToastKind.Removed)
         player.toggleFavoriteState(track.guid, target)
         viewModelScope.launch {
             runCatching { repo.api.favorite(track.guid, target) }
@@ -1222,7 +1245,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         "toggleFavorite failed guid=${track.guid} target=$target " +
                             "${it.javaClass.simpleName}: ${it.message}"
                     )
-                    toast = "收藏失败"
+                    // 播放页还开着 → 右上角提示换成失败卡；已经离开播放页 → 退回原来的底部 toast。
+                    if (openPlayer) {
+                        showFavoriteToast(FavoriteToastKind.Failed)
+                    } else {
+                        // 已离开播放页：右上角提示宿主已经不在了，清掉请求并退回原来的底部 toast。
+                        favoriteToast = null
+                        toast = "收藏失败"
+                    }
                 }
         }
     }
