@@ -338,6 +338,8 @@ private fun AppRootContent(vm: AppViewModel) {
                             showLyrics = vm.showLyrics,
                             favoriteToast = vm.favoriteToast,
                         ),
+                        // 44.67：正常进入播放页默认隐藏底部控制栏（即使进入时已暂停），任意键先唤出并消费该键。
+                        chromeInitiallyVisible = false,
                         callbacks = cn.fnnas.fnmusictv.ui.screens.PlayerCallbacks(
                             onToggle = { vm.player.toggle() },
                             onNext = { vm.player.next() },

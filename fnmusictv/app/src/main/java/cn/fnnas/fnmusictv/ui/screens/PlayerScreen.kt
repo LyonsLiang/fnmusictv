@@ -152,14 +152,18 @@ private const val QUEUE_EXIT_PAUSE_SUPPRESS_MS = 2000L
  *     歌词与进度条共用同一条曲线；
  *  2. **遥控器按键分层**：隐藏时任意键只唤出控制条并消费该键；根节点 OK 切播放/暂停；
  *     ←/→ 快退快进 10 秒；↓ 进入进度条；返回键按「增益胶囊 → 队列页（控制栏 / 封面卡片）→ 控制条 → 关闭」
- *     分层（暂停时控制条常显，返回键直接关闭）；
+ *     分层（播放过之后暂停时控制条常显，返回键直接关闭）；
  *  3. **封面流**：队列以横向封面流呈现，当前曲封面从原位平移到屏幕中央，OK 直接跳播。
  */
 @Composable
 fun PlayerScreen(
     state: PlayerUiState,
     callbacks: PlayerCallbacks,
-    /** 仅预览/截图用：控制条初始是否展开。正常进入播放页时与回声台一致，先展开再 5 秒自动收起。 */
+    /**
+     * 控制条初始是否展开。44.67：正常进入播放页（首页 / 喜爱 / 专辑页播放 / 顶栏正在播放等）
+     * 由 AppRoot 传 false——默认隐藏，即使进入时已暂停也隐藏，任意键先唤出控制栏并消费该键；
+     * 仅预览 / 截图 / 测试直接使用本组件时保持默认 true（保留控制栏可见的旧画面）。
+     */
     chromeInitiallyVisible: Boolean = true,
     /** 仅预览/截图用：音频增益胶囊初始是否展开。正常进入播放页时为收起。 */
     gainInitiallyExpanded: Boolean = false,
@@ -225,6 +229,9 @@ private fun PlayerScreenContent(
     var interactionEpoch by remember { mutableIntStateOf(0) }
     // 队列页 OK 切歌后短窗口内忽略缓冲导致的瞬时 isPlaying=false（避免暂停常显拉出控制栏）。
     var suppressPauseReveal by remember { mutableStateOf(false) }
+    // 44.67：只有「进入播放页之后真正播放过」再暂停，才触发暂停常显；
+    // 进入瞬间就是暂停态（如首页点进暂停中的歌）不再自动展开控制栏。
+    var pauseRevealArmed by remember { mutableStateOf(state.isPlaying) }
     // 本次 browseIndex 变化是否需要瞬时定位（播放模式重排队列 / 预览）：
     // 是则封面流不做滚动动画，避免动画期间吞掉方向键。
     var snapScroll by remember { mutableStateOf(false) }
@@ -538,14 +545,16 @@ private fun PlayerScreenContent(
             }
         }
     }
-    // 暂停（包括进入播放页时尚未播放）时底部控制条常显；播放中恢复 5 秒自动收起。
-    // 一旦进入暂停就立即展开控制条；外部（如播放结束、媒体键）暂停也走这条路径。
+    // 播放过之后真正暂停时底部控制条常显；播放中恢复 5 秒自动收起。
+    // 44.67：进入播放页瞬间的暂停不展开（pauseRevealArmed 初始取进入时的 isPlaying）；
+    // 播放过（isPlaying=true）之后，外部（如播放结束、媒体键）暂停才走暂停常显。
     // 44.66 补充：队列页 OK 切歌后的缓冲瞬时暂停不展开（避免刚隐藏的控制栏被重新拉出）；
     // 恢复播放后清除抑制，之后再真正暂停仍走常显。
     LaunchedEffect(state.isPlaying) {
         if (state.isPlaying) {
             suppressPauseReveal = false
-        } else if (!suppressPauseReveal) {
+            pauseRevealArmed = true
+        } else if (!suppressPauseReveal && pauseRevealArmed) {
             controlsVisible = true
             interactionEpoch++
         }
