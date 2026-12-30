@@ -65,6 +65,23 @@ data class LibraryScroll(val section: Int, val index: Int, val offset: Int)
  */
 data class PlayerReturn(val overlay: Overlay?, val index: Int, val offset: Int, val focusKey: String?)
 
+/**
+ * 从首页点开卡片时的返回快照：被点卡的 key + 离开时的页面纵向滚动 + 四条横向行滚动。
+ * 返回首页时 HomeContent 用 `rememberScrollState(initial = ...)` 首帧就停在离开时的位置，
+ * 再把焦点放回被点的卡（不再从首页顶部滚过去、也不闪顶栏「主页」白气泡）。
+ *
+ * [focusKey]：`hero:<HeroCard.id>` / `recent:<album.guid>` / `new:<album.guid>` / `favorite:<track.guid>`；
+ * 滚动值都是像素（`ScrollState.value`）。
+ */
+data class HomeReturn(
+    val focusKey: String,
+    val pageScroll: Int = 0,
+    val heroScroll: Int = 0,
+    val recentScroll: Int = 0,
+    val newScroll: Int = 0,
+    val favoriteScroll: Int = 0,
+)
+
 /** 艺人页点开专辑时所在的区块（返回时要按区块找回同一张专辑卡）。 */
 enum class ArtistAlbumEntry { Latest, Featured, Row }
 
@@ -300,13 +317,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var libraryFocusKey by mutableStateOf<String?>(null)
 
     /**
-     * 从首页点开卡片（hero 卡 / 最近播放 / 最新发行 / 喜爱歌曲曲目）时记下被点卡的 key；
-     * 返回首页时 HomeContent 按它把焦点放回那张卡，而不是顶栏「主页」。
+     * 从首页点开卡片（hero 卡 / 最近播放 / 最新发行 / 喜爱歌曲曲目）时记下返回快照（[HomeReturn]：
+     * 被点卡的 key + 页面/四条横向行的滚动位置）；返回首页时 HomeContent 按它首帧恢复位置并把焦点放回那张卡。
      *
-     * 顶栏换根（[selectNav]）、双击返回落顶栏（[jumpToTopNav]）、退出 / 重新登录时清空；
-     * 关闭 overlay / 关闭播放页回首页时**保留**（那正是需要还原卡片的路径）。
+     * 顶栏换根（[selectNav]）、顶栏「主页」入口（[goHomeByNav]）、双击返回落顶栏（[jumpToTopNav]）、
+     * 退出 / 重新登录时清空；关闭 overlay / 关闭播放页回首页时**保留**（那正是需要还原卡片的路径）。
      */
-    var homeReturnFocus by mutableStateOf<String?>(null)
+    var homeReturn by mutableStateOf<HomeReturn?>(null)
 
     /** 资料库打开详情前的滚动位置（分区 + 首项 index/offset）：返回时用它初始化 LazyGrid/List，
      *  避免先画在顶部、再 scrollToItem 造成的画面上下窜动。 */
@@ -786,7 +803,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         nav = cn.fnnas.fnmusictv.ui.components.NavTarget.Home
         openPlayer = false
         playerReturn = null
-        homeReturnFocus = null
+        homeReturn = null
         artistReturns = emptyMap()
         onLoggedInLibrary()
         // 2026-12-28：手动登录成功后同样刷新一次播放计数快照（本进程内仅在冷启动 / 登录成功时各拉一次）。
@@ -831,7 +848,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             home = null
             detailBackStack.clear()
             playerReturn = null
-            homeReturnFocus = null
+            homeReturn = null
             artistReturns = emptyMap()
             // 2026-12-28：退出登录清空播放计数，并让在途的旧请求结果失效（见 [refreshPlayCounts]）。
             playCountsRequest++
@@ -860,7 +877,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         nav = target
         // 换根后旧详情页的返回快照不再适用（与 libraryFocusKey 同一类清理，避免陈旧快照抢焦点）。
         playerReturn = null
-        homeReturnFocus = null
+        homeReturn = null
         artistReturns = emptyMap()
         if (target == cn.fnnas.fnmusictv.ui.components.NavTarget.Library) {
             librarySection = 0
@@ -1322,7 +1339,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // 详情页的播放返回快照同样作废：落点是顶栏，返回后不能再把焦点抢回旧行。
         playerReturn = null
         // 首页同样：双击返回的落点是顶栏「主页」，不能再把焦点还原到刚才点开的卡片。
-        homeReturnFocus = null
+        homeReturn = null
         artistReturns = emptyMap()
         while (overlay is Overlay.Album || overlay is Overlay.Artist || overlay is Overlay.Playlist) {
             if (detailBackStack.isEmpty()) {
@@ -1340,10 +1357,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (hasNav) navFocusTick++ else closeOverlay()
     }
 
+    /**
+     * 顶栏「主页」入口（资料库 / 新发现 / 搜索 / 设置等 PageWithNav 根页调用）：
+     * 焦点要落在顶栏「主页」，而不是上次点开的首页卡片 —— 先丢掉首页返回快照，再按「关闭 overlay 回首页」走。
+     * 只有返回键 / 关闭播放页 / 详情返回才保留 [homeReturn] 还原卡片。
+     */
+    fun goHomeByNav() {
+        homeReturn = null
+        closeOverlay()
+    }
+
     fun closeOverlay() {
         detailBackStack.clear()
         // 关闭整页（根级页 / 详情页退到首页）时丢弃播放返回快照，避免陈旧落点。
         playerReturn = null
+        // homeReturn 故意不在这里清：返回键 / 关闭播放页 / 详情返回回首页要还原首页卡片；
+        // 顶栏「主页」入口走 goHomeByNav()，先清 homeReturn 再调本函数。
         artistReturns = emptyMap()
         if (overlay is Overlay.Login) {
             if (loginFromSettings) closeLogin() else overlay = null

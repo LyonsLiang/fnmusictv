@@ -42,6 +42,7 @@ import cn.fnnas.fnmusictv.data.Album
 import cn.fnnas.fnmusictv.data.FnHttp
 import cn.fnnas.fnmusictv.data.HomeData
 import cn.fnnas.fnmusictv.data.Track
+import cn.fnnas.fnmusictv.ui.HomeReturn
 import cn.fnnas.fnmusictv.ui.components.HeroCardView
 import cn.fnnas.fnmusictv.ui.components.MediaCard
 import cn.fnnas.fnmusictv.ui.components.NavBar
@@ -59,11 +60,11 @@ data class HomeCallbacks(
     val onTrackClick: (Track) -> Unit,
     val onNavSelect: (NavTarget) -> Unit,
     /**
-     * 用户点开首页某张卡片时上报它的 key（`hero:<HeroCard.id>` / `recent:<album.guid>` /
-     * `new:<album.guid>` / `favorite:<track.guid>`）：返回首页时据此把焦点还原到这张卡。
-     * 带默认值，预览 / 截图里的 HomeContent 调用无需改动。
+     * 用户点开首页某张卡片时上报返回快照（被点卡的 key：`hero:<HeroCard.id>` / `recent:<album.guid>` /
+     * `new:<album.guid>` / `favorite:<track.guid>` + 当前页面纵向 / 四条横向行的滚动位置）：
+     * 返回首页时据此首帧恢复位置并把焦点还原到这张卡。带默认值，预览 / 截图里的 HomeContent 调用无需改动。
      */
-    val onHomeCardActivated: (String) -> Unit = {},
+    val onHomeCardActivated: (HomeReturn) -> Unit = {},
 )
 
 /** 首页分区标题（同时作为 sectionTops / activeSection 的 key，以及焦点还原时定位分区用）。 */
@@ -72,20 +73,11 @@ private const val SectionRecent = "最近播放"
 private const val SectionNew = "最新发行"
 private const val SectionFavorite = "喜爱歌曲"
 
-/** 卡片焦点 key 前缀，与 [HomeCallbacks.onHomeCardActivated] / AppViewModel.homeReturnFocus 对应。 */
+/** 卡片焦点 key 前缀，与 [HomeCallbacks.onHomeCardActivated] / AppViewModel.homeReturn 对应。 */
 private const val HeroKeyPrefix = "hero:"
 private const val RecentKeyPrefix = "recent:"
 private const val NewKeyPrefix = "new:"
 private const val FavoriteKeyPrefix = "favorite:"
-
-/** 焦点 key → 所在分区标题：还原时等该分区首帧量好位置再请求焦点，focusSection 才能把页滚到对应分区。 */
-private fun sectionOfFocusKey(key: String): String? = when {
-    key.startsWith(HeroKeyPrefix) -> SectionHero
-    key.startsWith(RecentKeyPrefix) -> SectionRecent
-    key.startsWith(NewKeyPrefix) -> SectionNew
-    key.startsWith(FavoriteKeyPrefix) -> SectionFavorite
-    else -> null
-}
 
 /** 参考图里「当前聚焦分区」的标题会变白，并把该区标题滚到 y≈300。 */
 private const val SectionAnchorY = 299
@@ -127,12 +119,18 @@ fun HomeContent(
     selectedNav: NavTarget,
     navFocusTick: Int = 0,
     callbacks: HomeCallbacks,
-    /** 从首页点开卡片后返回时待还原的卡片 key（见 [HomeCallbacks.onHomeCardActivated]）；null = 正常入场。 */
-    restoreFocusKey: String? = null,
-    /** 待还原 key 已处理完（成功还原 / 卡已不在首页数据 / 回退顶栏）时回调，由调用方清掉待还原 key。 */
-    onRestoreFocusConsumed: () -> Unit = {},
+    /** 从首页点开卡片后返回时的返回快照（见 [HomeCallbacks.onHomeCardActivated]）；null = 正常入场。 */
+    restoreHome: HomeReturn? = null,
+    /** 返回快照已处理完（成功还原 / 卡已不在首页数据 / 回退顶栏）时回调，由调用方清掉待还原快照。 */
+    onRestoreHomeConsumed: () -> Unit = {},
 ) {
-    val pageScroll = rememberScrollState()
+    // 滚动位置用快照做初始值：返回首页的第一帧就停在离开时的位置（页面纵向 + 四条横向行），
+    // 不再先画在顶部再滚过去。rememberScrollState 只在首次组合读 initial，之后由用户滚动驱动。
+    val pageScroll = rememberScrollState(initial = restoreHome?.pageScroll ?: 0)
+    val heroScroll = rememberScrollState(initial = restoreHome?.heroScroll ?: 0)
+    val recentScroll = rememberScrollState(initial = restoreHome?.recentScroll ?: 0)
+    val newScroll = rememberScrollState(initial = restoreHome?.newScroll ?: 0)
+    val favoriteScroll = rememberScrollState(initial = restoreHome?.favoriteScroll ?: 0)
     val scope = rememberCoroutineScope()
     val searchFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
@@ -170,6 +168,20 @@ fun HomeContent(
     // 避免刷新换了 requester 后还拿着旧对象请求焦点、误回退到顶栏。
     val latestCardFocus by rememberUpdatedState(cardFocus)
 
+    // 点卡片时把「被点卡的 key + 当前页面/四条横向行滚动位置」打包上报（在点击瞬间读取，不是组合时）。
+    val onCardActivated: (String) -> Unit = { key ->
+        callbacks.onHomeCardActivated(
+            HomeReturn(
+                focusKey = key,
+                pageScroll = pageScroll.value,
+                heroScroll = heroScroll.value,
+                recentScroll = recentScroll.value,
+                newScroll = newScroll.value,
+                favoriteScroll = favoriteScroll.value,
+            )
+        )
+    }
+
     // 双击返回键的落点（AppRoot 的 vm.jumpToTopNav 触发）：焦点挪到顶栏「主页」。
     // 挂到顶栏容器的 onFocusChanged 会顺带把页面滚回顶部（见下），正好符合「回到顶部导航栏」。
     // 只在计数变化时执行（首次组合不触发，避免抢 LaunchedEffect(Unit) 的入场焦点）。
@@ -182,20 +194,18 @@ fun HomeContent(
     }
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        // 从首页点开卡片后返回：优先把焦点还原到刚才那张卡（而不是顶栏「主页」）。
+        // 从首页点开卡片后返回：滚动快照已在 rememberScrollState(initial=...) 里恢复到首帧；
+        // 这里只把焦点还给刚才那张卡（首帧/次帧即可请求，不再等 sectionTops 量位置）。
         // key 在点开卡片前已写入；HomeContent 只会在 overlay / 播放页关闭后重新组合，所以这里读到的是本次返回的落点。
-        val key = restoreFocusKey
+        val key = restoreHome?.focusKey
         val target = key?.let { cardFocus[it] }
         if (target != null) {
-            val section = sectionOfFocusKey(key)
             var restored = false
-            // 等首帧挂载 + 布局完成再请求：节点还没挂上时 requestFocus 返回 false；
-            // 分区的 sectionTops 也要等首帧 onGloballyPositioned 量好，否则 focusSection 拿不到锚点、页面不会滚过去。
-            for (attempt in 0 until 6) {
-                kotlinx.coroutines.delay(if (attempt == 0) 80 else 60)
+            // 首帧挂载后即可请求；节点还没挂上时 requestFocus 返回 false，短重试到次帧之后。
+            for (attempt in 0 until 10) {
+                kotlinx.coroutines.delay(if (attempt == 0) 16 else 32)
                 // 重试期间用户已把焦点移回顶栏（返回 / 双击返回）：放弃还原，不能把焦点再抢回卡片。
                 if (navFocused) break
-                if (section != null && sectionTops[section] == null) continue
                 // 数据刷新可能把这张卡移除或换了 requester：用最新映射里的 requester。
                 val currentTarget = latestCardFocus[key]
                 if (currentTarget == null) break
@@ -205,12 +215,12 @@ fun HomeContent(
                 }
             }
             if (restored) {
-                onRestoreFocusConsumed()
+                onRestoreHomeConsumed()
                 return@LaunchedEffect
             }
         }
-        // 冷启动 / 卡片已不在首页数据 / 还原失败：清掉待还原 key，回退到原有顶栏「主页」焦点循环。
-        if (key != null) onRestoreFocusConsumed()
+        // 冷启动 / 卡片已不在首页数据 / 还原失败：清掉返回快照，回退到原有顶栏「主页」焦点循环。
+        if (key != null) onRestoreHomeConsumed()
         // 等窗口拿到焦点后再把焦点放到「主页」；
         // 若用户已经手动移动焦点（navFocused=false 但焦点在别处），循环会自然结束。
         var tries = 0
@@ -271,7 +281,16 @@ fun HomeContent(
                 onPositioned = { sectionTops[SectionHero] = it },
             )
             Spacer(Modifier.height(12.dp))
-            HeroRow(home, callbacks, heroFocus, navHomeFocus, viewport, onFocus = { focusSection(SectionHero, scroll = false) }) {
+            HeroRow(
+                home = home,
+                callbacks = callbacks,
+                focusRequesters = heroFocus,
+                navFocus = navHomeFocus,
+                viewport = viewport,
+                scroll = heroScroll,
+                onCardActivated = onCardActivated,
+                onFocus = { focusSection(SectionHero, scroll = false) },
+            ) {
                 pageScroll.animateScrollTo(it)
             }
             // 行自身已含 38×2 的预留空间，这里只补足「视觉间距 60」的余下部分。
@@ -288,6 +307,8 @@ fun HomeContent(
                 callbacks = callbacks,
                 focusRequesters = recentFocus,
                 viewport = viewport,
+                scroll = recentScroll,
+                onCardActivated = onCardActivated,
                 onFocus = { focusSection(SectionRecent, scroll = true) },
             )
             // 方卡行自身含 26×2 的预留空间，补足视觉间距 60。
@@ -304,6 +325,8 @@ fun HomeContent(
                 callbacks = callbacks,
                 focusRequesters = newFocus,
                 viewport = viewport,
+                scroll = newScroll,
+                onCardActivated = onCardActivated,
                 onFocus = { focusSection(SectionNew, scroll = true) },
             )
             Spacer(Modifier.height(34.dp))
@@ -318,6 +341,8 @@ fun HomeContent(
                 callbacks = callbacks,
                 focusRequesters = favoriteFocus,
                 viewport = viewport,
+                scroll = favoriteScroll,
+                onCardActivated = onCardActivated,
                 onFocus = { focusSection(SectionFavorite, scroll = true) },
             )
             Spacer(Modifier.height(177.dp))
@@ -351,6 +376,9 @@ fun HomeContent(
                 settingsFocus = settingsFocus,
                 homeFocus = navHomeFocus,
                 downFocus = firstHeroFocus,
+                // 恢复卡片时首帧不显示顶栏「主页」白气泡（entryGrace 以初值为准，消费后 key 变 null 也不会补闪）；
+                // 恢复失败回退顶栏时，顶栏真正获焦后白气泡照常出现。
+                entryPillVisible = restoreHome == null,
             )
         }
     }
@@ -386,10 +414,11 @@ private fun HeroRow(
     focusRequesters: List<FocusRequester>,
     navFocus: FocusRequester,
     viewport: Int,
+    scroll: ScrollState,
+    onCardActivated: (String) -> Unit,
     onFocus: () -> Unit,
     scrollPageTo: suspend (Int) -> Unit,
 ) {
-    val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     Row(
         Modifier
@@ -414,7 +443,7 @@ private fun HeroRow(
                 ) {
                     // 第一行卡片按 ↑ 回到顶部导航栏（显式指定，几何搜索在这条边上不可靠）。
                     HeroCardView(card, requester, index, upFocus = navFocus) {
-                        callbacks.onHomeCardActivated("$HeroKeyPrefix${card.id}")
+                        onCardActivated("$HeroKeyPrefix${card.id}")
                         callbacks.onHeroClick(index)
                     }
                 }
@@ -430,9 +459,10 @@ private fun AlbumRow(
     callbacks: HomeCallbacks,
     focusRequesters: List<FocusRequester>,
     viewport: Int,
+    scroll: ScrollState,
+    onCardActivated: (String) -> Unit,
     onFocus: () -> Unit,
 ) {
-    val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     Row(
         Modifier
@@ -461,7 +491,7 @@ private fun AlbumRow(
                         imageUrl = FnHttp.coverUrl(album.coverId, 600),
                         focusRequester = requester,
                         onClick = {
-                            callbacks.onHomeCardActivated("$rowKeyPrefix${album.guid}")
+                            onCardActivated("$rowKeyPrefix${album.guid}")
                             callbacks.onAlbumClick(album)
                         },
                     )
@@ -477,9 +507,10 @@ private fun TrackRow(
     callbacks: HomeCallbacks,
     focusRequesters: List<FocusRequester>,
     viewport: Int,
+    scroll: ScrollState,
+    onCardActivated: (String) -> Unit,
     onFocus: () -> Unit,
 ) {
-    val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     if (tracks.isEmpty()) {
         Row(Modifier.padding(start = RowStartPad.dp)) {
@@ -512,7 +543,7 @@ private fun TrackRow(
                         imageUrl = FnHttp.coverUrl(track.coverId, 600),
                         focusRequester = requester,
                         onClick = {
-                            callbacks.onHomeCardActivated("$FavoriteKeyPrefix${track.guid}")
+                            onCardActivated("$FavoriteKeyPrefix${track.guid}")
                             callbacks.onTrackClick(track)
                         },
                     )

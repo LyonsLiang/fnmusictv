@@ -140,7 +140,8 @@ fun PageWithNav(
             NavBar(
                 selected = selected,
                 onSelect = { target ->
-                    if (target == NavTarget.Home) vm.closeOverlay() else vm.selectNav(target)
+                    // 顶栏「主页」入口：焦点落顶栏，不还原上次点开的首页卡片（清掉首页返回快照再回首页）。
+                    if (target == NavTarget.Home) vm.goHomeByNav() else vm.selectNav(target)
                 },
                 searchFocus = searchFocus,
                 settingsFocus = settingsFocus,

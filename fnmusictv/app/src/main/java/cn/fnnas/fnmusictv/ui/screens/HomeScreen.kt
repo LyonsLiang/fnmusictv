@@ -14,8 +14,8 @@ fun HomeScreen(vm: AppViewModel) {
         home = home,
         selectedNav = NavTarget.Home,
         navFocusTick = vm.navFocusTick,
-        restoreFocusKey = vm.homeReturnFocus,
-        onRestoreFocusConsumed = { vm.homeReturnFocus = null },
+        restoreHome = vm.homeReturn,
+        onRestoreHomeConsumed = { vm.homeReturn = null },
         callbacks = HomeCallbacks(
             onHeroClick = { index ->
                 val card: HeroCard? = home.heroCards.getOrNull(index)
@@ -49,7 +49,7 @@ fun HomeScreen(vm: AppViewModel) {
                     NavTarget.Settings -> vm.selectNav(NavTarget.Settings)
                 }
             },
-            onHomeCardActivated = { key -> vm.homeReturnFocus = key },
+            onHomeCardActivated = { ret -> vm.homeReturn = ret },
         ),
     )
 }
