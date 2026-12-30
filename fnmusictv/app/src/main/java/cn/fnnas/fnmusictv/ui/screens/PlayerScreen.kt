@@ -690,6 +690,12 @@ private fun PlayerScreenContent(
                     if (state.queue.isNotEmpty()) {
                         snapScroll = false
                         browseIndex = (browseIndex + delta).coerceIn(state.queue.indices)
+                        // 2026-12-30 晚：封面卡片 ←/→ 浏览时直接收起底部控制栏，焦点留在封面卡片；
+                        // 只隐藏、不把自己拉回当前曲（与返回收起控制栏的归位行为不同）。
+                        if (controlsVisible) {
+                            controlsVisible = false
+                            revealToShuffle = false
+                        }
                     }
                 },
                 onBack = ::closeQueueFlow,

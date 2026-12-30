@@ -226,9 +226,13 @@ class PlayerModesUiTest {
         node("播放队列").assertIsSelected()
         node("随机播放").assertIsDisplayed()
         node("关闭译文").assertDoesNotExist()
-        // 封面卡片 ←/→ 只移动焦点，不切歌：selectedIndex 仍为 null。
+        // 封面卡片 ←/→ 只移动焦点，不切歌：selectedIndex 仍为 null；
+        // 同时直接收起底部控制栏，焦点留在封面卡片。
         press(Key.DirectionRight)
         assertNull("左右键只移动焦点，不应切歌", selectedIndex)
+        advance(600)
+        node("随机播放").assertDoesNotExist()
+        rule.onNodeWithTag("playerCoverRow").assertIsFocused()
     }
 
     @Test
