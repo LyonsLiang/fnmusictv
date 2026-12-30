@@ -43,8 +43,11 @@ import java.time.Duration
  *  - 播放页 6 个圆钮的顺序与几何（参考图位置 1300..1770 / 797..867）；
  *  - 三种模式互斥、默认列表循环、点亮语义（selected）；
  *  - 队列页控制栏显示、翻译渐隐、队列 tab 当前页泡泡、歌词 tab 灰显不可用；
- *  - 队列页控制栏隐藏 / ↓ 唤出 / 返回分层（先收起控制栏、再直接回播放页）；
- *  - 队列页 5 秒自动收起（播放中）与暂停常显。
+ *  - 队列页控制栏隐藏 / ↓ 唤出；封面卡片返回 / OK 直接退出回播放页（控制栏隐藏 + 根节点）；
+ *  - 队列页 5 秒自动收起（播放中，保留最后浏览位置）与暂停常显。
+ *
+ * 44.66 新增的「焦点在控制栏时按返回先收起控制栏（焦点回上次浏览卡片）」与「圆钮 ↑ 回卡片」
+ * 依赖圆钮 / 队列按钮可持焦；Robolectric 下 clickable-only 节点持不了焦，这两条留给真机验收。
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -236,31 +239,48 @@ class PlayerModesUiTest {
     }
 
     @Test
-    fun queuePageHiddenControlsAndDownRevealsThemThenBackLayers() {
+    fun queuePageHiddenControlsRevealedByDown() {
         setPlayer(isPlaying = true, queueInitiallyVisible = true, chromeInitiallyVisible = false)
         // 控制栏隐藏：圆钮 / 胶囊都不存在，焦点在当前曲封面。
         node("随机播放").assertDoesNotExist()
         node("播放队列").assertDoesNotExist()
         rule.onNodeWithTag("playerCoverRow").assertIsFocused()
 
-        // ↓ 唤出控制栏（焦点落随机播放；Robolectric 无法给 clickable 圆钮焦点，只验证控制栏出现）。
+        // ↓ 唤出控制栏（真机焦点落随机播放；Robolectric 无法给 clickable 圆钮焦点，只验证控制栏出现）。
         press(Key.DirectionDown)
         advance(400)
         node("随机播放").assertIsDisplayed()
         node("列表循环").assertIsSelected()
+        node("播放队列").assertIsSelected()
+    }
 
-        // 控制栏显示时按返回：只收起控制栏，仍在队列页（焦点回当前曲封面）。
-        press(Key.Back)
-        advance(600)
-        node("随机播放").assertDoesNotExist()
+    @Test
+    fun queuePageBackOnCoverCardExitsWithHiddenChrome() {
+        // 控制栏可见、焦点在封面卡片（44.64 默认）：返回直接退出队列页，不再先收起控制栏（44.66 口径 B）。
+        setPlayer(isPlaying = true, queueInitiallyVisible = true, chromeInitiallyVisible = true)
+        node("随机播放").assertIsDisplayed()
         rule.onNodeWithTag("playerCoverRow").assertIsFocused()
 
-        // 控制栏隐藏时再按返回：直接回播放页（不再两段式），翻译按钮恢复显示。
         press(Key.Back)
         advance(800)
-        node("关闭译文").assertExists()
-        node("列表循环").assertIsSelected()
+        // 控制栏随封面飞回同步淡出；落到播放页时控制栏隐藏、焦点在根节点。
+        node("关闭译文").assertDoesNotExist()
+        node("随机播放").assertDoesNotExist()
         rule.onNodeWithTag("playerCoverRow").assertDoesNotExist()
+        rule.onNodeWithTag("player-root").assertIsFocused()
+    }
+
+    @Test
+    fun queuePageHiddenControlsBackExitsWithHiddenChrome() {
+        // 控制栏隐藏、焦点在封面卡片：返回同样直接退出，落播放页控制栏隐藏 + 根节点。
+        setPlayer(isPlaying = true, queueInitiallyVisible = true, chromeInitiallyVisible = false)
+        rule.onNodeWithTag("playerCoverRow").assertIsFocused()
+
+        press(Key.Back)
+        advance(800)
+        node("关闭译文").assertDoesNotExist()
+        rule.onNodeWithTag("playerCoverRow").assertDoesNotExist()
+        rule.onNodeWithTag("player-root").assertIsFocused()
     }
 
     @Test
@@ -274,8 +294,10 @@ class PlayerModesUiTest {
         press(Key.DirectionCenter)
         advance(800)
         assertEquals("OK 应回调选中的索引", 1, selectedIndex)
-        node("关闭译文").assertExists()
+        // 退出后播放页控制栏隐藏（不会出现「关闭译文」）、焦点落根节点（44.66 口径 D）。
+        node("关闭译文").assertDoesNotExist()
         rule.onNodeWithTag("playerCoverRow").assertDoesNotExist()
+        rule.onNodeWithTag("player-root").assertIsFocused()
     }
 
     @Test
@@ -284,8 +306,9 @@ class PlayerModesUiTest {
         press(Key.DirectionCenter)
         advance(800)
         assertNull("当前曲按 OK 应只关闭列表，不切歌", selectedIndex)
-        node("关闭译文").assertExists()
+        node("关闭译文").assertDoesNotExist()
         rule.onNodeWithTag("playerCoverRow").assertDoesNotExist()
+        rule.onNodeWithTag("player-root").assertIsFocused()
     }
 
     @Test
@@ -308,6 +331,32 @@ class PlayerModesUiTest {
         advance(500)
         node("随机播放").assertDoesNotExist()
         rule.onNodeWithTag("playerCoverRow").assertIsFocused()
+    }
+
+    @Test
+    fun queuePageAutoHideKeepsLastBrowsedCard() {
+        // 隐藏态先浏览到第 2 张（index 1），再 ↓ 唤出控制栏；5 秒自动收起后应保留这张，不重置回当前曲（index 0）。
+        setPlayer(isPlaying = true, queueInitiallyVisible = true, chromeInitiallyVisible = false)
+        press(Key.DirectionRight)
+        assertNull("左右键只移动焦点，不应切歌", selectedIndex)
+        advance(600)
+        rule.onNodeWithTag("playerCoverRow").assertIsFocused()
+
+        press(Key.DirectionDown)
+        advance(400)
+        node("随机播放").assertIsDisplayed()
+
+        advance(6_000)
+        advance(500)
+        // 自动收起：控制栏消失、焦点回封面卡片；浏览位置仍是 index 1。
+        node("随机播放").assertDoesNotExist()
+        rule.onNodeWithTag("playerCoverRow").assertIsFocused()
+
+        // OK 选中的应是上次浏览的第 2 张（index 1）；若收起时被重置回当前曲 0，这里就会只关列表（selectedIndex=null）。
+        press(Key.DirectionCenter)
+        advance(800)
+        assertEquals("自动收起后应保留最后浏览位置", 1, selectedIndex)
+        rule.onNodeWithTag("player-root").assertIsFocused()
     }
 
     @Test

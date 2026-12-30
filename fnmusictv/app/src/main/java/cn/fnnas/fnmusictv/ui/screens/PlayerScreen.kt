@@ -142,8 +142,8 @@ private const val LYRICS_TOGGLE_MS = 460
  *  1. **逐帧连续位置**：`rememberSmoothPosition` 把 250ms 的快照插值成每帧位置，
  *     歌词与进度条共用同一条曲线；
  *  2. **遥控器按键分层**：隐藏时任意键只唤出控制条并消费该键；根节点 OK 切播放/暂停；
- *     ←/→ 快退快进 10 秒；↓ 进入进度条；返回键按「增益胶囊 → 封面流 → 控制条 → 关闭」分层
- *     （暂停时控制条常显，返回键直接关闭）；
+ *     ←/→ 快退快进 10 秒；↓ 进入进度条；返回键按「增益胶囊 → 队列页（控制栏 / 封面卡片）→ 控制条 → 关闭」
+ *     分层（暂停时控制条常显，返回键直接关闭）；
  *  3. **封面流**：队列以横向封面流呈现，当前曲封面从原位平移到屏幕中央，OK 直接跳播。
  */
 @Composable
@@ -196,8 +196,11 @@ private fun PlayerScreenContent(
     var controlsVisible by remember { mutableStateOf(chromeInitiallyVisible) }
     var coverFlowVisible by remember { mutableStateOf(queueInitiallyVisible) }
     var browseIndex by remember { mutableIntStateOf(state.queueIndex.coerceAtLeast(0)) }
-    // 队列页里「显示控制栏后焦点落哪」：进入队列页落当前曲封面卡片，封面层按 ↓ 唤出落随机播放。
+    // 队列页里封面层按 ↓ 唤出控制栏时焦点落随机播放（true）；
+    // 其余情况（进入队列页 / 返回收起 / 5 秒自动收起）都落上次浏览的那张封面卡片。
     var revealToShuffle by remember { mutableStateOf(false) }
+    // 44.66：焦点是否在封面卡片（封面行）上。返回键据此区分「直接退出队列页」与「先收起控制栏」。
+    var coverRowFocused by remember { mutableStateOf(false) }
     // 竖向增益胶囊是否展开；展开时胶囊在控制栏内，焦点始终留在增益控件上。
     var gainExpanded by remember { mutableStateOf(gainInitiallyExpanded) }
     // 展开前的档位；5 秒自动收回时回退到这里（取消本次调整），OK / 返回则提交当前档位。
@@ -206,12 +209,12 @@ private fun PlayerScreenContent(
     var rootHasFocus by remember { mutableStateOf(false) }
     var artworkMeasured by remember { mutableStateOf(false) }
     var coverSlideOrigin by remember { mutableStateOf<Offset?>(null) }
-    // 从封面流回到播放页时，焦点应还给打开它的队列 tab，而不是整页根节点。
+    // 队列按钮 OK 退出队列页时，焦点还给队列按钮（44.62）；封面卡片返回 / OK 退出则落播放页根节点。
     var returnFocusToQueue by remember { mutableStateOf(false) }
     var consumeCenterKeyUp by remember { mutableStateOf(false) }
     var consumeBackKeyUp by remember { mutableStateOf(false) }
     var interactionEpoch by remember { mutableIntStateOf(0) }
-    // 本次 browseIndex 变化是否需要瞬时定位（收起控制栏回当前曲 / 播放模式重排队列 / 预览）：
+    // 本次 browseIndex 变化是否需要瞬时定位（播放模式重排队列 / 预览）：
     // 是则封面流不做滚动动画，避免动画期间吞掉方向键。
     var snapScroll by remember { mutableStateOf(false) }
 
@@ -220,9 +223,6 @@ private fun PlayerScreenContent(
     val latestGainExpanded by rememberUpdatedState(gainExpanded)
     val latestGainOpenLevel by rememberUpdatedState(gainOpenLevel)
     val latestOnGainPreview by rememberUpdatedState(callbacks.onGainPreview)
-    // 控制栏自动收起 effect 的 key 不含 queueIndex / queue：到点时用最新值回当前曲，避免自动切歌后落到旧曲。
-    val latestQueueIndex by rememberUpdatedState(state.queueIndex)
-    val latestQueueSize by rememberUpdatedState(state.queue.size)
     DisposableEffect(Unit) {
         onDispose {
             if (latestGainExpanded) latestOnGainPreview(latestGainOpenLevel)
@@ -311,38 +311,52 @@ private fun PlayerScreenContent(
     /**
      * OK 选中别的歌：切歌 + **立刻退出列表**（不等 state 更新）。
      *
-     * 不能复用 [exitCoverFlow]：切歌是异步的，这一帧 `state.queueIndex` 还是旧值，
-     * `browseIndex != current` 会成立而走了「先归位」分支，于是列表停住、要再按一次返回才退出。
+     * 退场时把 browseIndex 定到选中项：切歌是异步的，这一帧 `state.queueIndex` 还是旧值，
+     * 这样飞回左列的就是刚选中的那张封面；退出后的控制栏 / 焦点口径与 [exitQueueToPlayer] 相同。
      */
     fun confirmSelection(index: Int) {
         callbacks.onSelectQueueIndex(index)
         // 切歌后当前曲就是这一张，退场时它正好从中央飞回左列。
         browseIndex = index
-        returnFocusToQueue = true
+        // 44.66：封面卡片 OK 退出后落播放页——控制栏隐藏、焦点在根节点（不再回队列按钮）。
+        returnFocusToQueue = false
         revealToShuffle = false
         coverFlowVisible = false
-        controlsVisible = true
+        controlsVisible = false
+        coverRowFocused = false
     }
 
     /**
-     * 退出队列页回播放页（封面沿原路飞回左列）；焦点还给打开它的队列按钮。
-     * 2026-12-30 起不再有两段式「先滑回当前曲」：封面层按返回直接回播放页。
+     * 退出队列页回播放页（封面沿原路飞回左列）：控制栏随封面飞回同步淡出，落地后焦点在播放页根节点。
+     * 44.66：封面卡片按返回 / OK（当前曲只关列表）都走这里；不再把焦点还给队列按钮。
+     */
+    fun exitQueueToPlayer() {
+        returnFocusToQueue = false
+        revealToShuffle = false
+        coverFlowVisible = false
+        controlsVisible = false
+        coverRowFocused = false
+    }
+
+    /**
+     * 队列页里点「队列按钮」OK 退出：保持 44.62 口径——播放页控制栏显示、焦点还给队列按钮。
+     * 44.66 起只有这一条路径回队列按钮；封面卡片上返回 / OK 走 [exitQueueToPlayer]。
      */
     fun closeQueueFlow() {
         returnFocusToQueue = true
         revealToShuffle = false
         coverFlowVisible = false
         controlsVisible = true
+        coverRowFocused = false
     }
 
-    /** 队列页里收起控制栏：封面流不动，焦点落当前播放曲封面（并瞬时居中）。 */
+    /**
+     * 队列页里收起控制栏：封面流不动，焦点回上次浏览的那张封面卡片（browseIndex 保留，不重置到当前曲）。
+     * 焦点由下方的焦点 effect 落 coverRowFocus；44.66 起不再 snapScroll 回当前曲。
+     */
     fun hideQueueControls() {
         controlsVisible = false
         revealToShuffle = false
-        if (state.queue.isNotEmpty()) {
-            snapScroll = true
-            browseIndex = state.queueIndex.coerceIn(state.queue.indices)
-        }
     }
 
     /** 队列页封面层（控制栏隐藏）按 ↓：显示控制栏，焦点落随机播放（最左圆钮）。 */
@@ -358,10 +372,14 @@ private fun PlayerScreenContent(
                 callbacks.onGainCommit()
                 gainExpanded = false
             }
-            // 队列页：控制栏可见时返回只收起控制栏（焦点落当前曲封面），不退出队列页。
-            coverFlowVisible && controlsVisible -> hideQueueControls()
-            // 队列页封面层（控制栏隐藏）按返回：直接回播放页（不切歌、不再两段式）。
-            coverFlowVisible -> closeQueueFlow()
+            // 队列页（44.66）：
+            //  - 焦点在控制栏（圆钮 / 队列按钮）→ 先收起控制栏，焦点回上次浏览的封面卡片，仍在队列页；
+            //  - 焦点在封面卡片（控制栏可见或隐藏）→ 直接退出队列页回播放页（控制栏隐藏 + 根节点）。
+            coverFlowVisible -> if (controlsVisible && !coverRowFocused) {
+                hideQueueControls()
+            } else {
+                exitQueueToPlayer()
+            }
             controlsVisible -> {
                 // 暂停时底部控制条常驻：不再收起控制条，返回键直接退出播放页。
                 if (state.isPlaying) {
@@ -471,7 +489,8 @@ private fun PlayerScreenContent(
     LaunchedEffect(controlsVisible, coverFlowVisible) {
         when {
             coverFlowVisible && controlsVisible -> {
-                // 队列页控制栏显示：进入队列页 / 暂停唤醒 → 当前曲封面卡片；封面层按 ↓ 唤出 → 随机播放。
+                // 队列页控制栏显示：进入队列页 / 暂停唤醒 → 上次浏览的封面卡片（刚进入时即当前曲）；
+                // 封面层按 ↓ 唤出 → 随机播放。
                 if (revealToShuffle) {
                     runCatching { shuffleFocus.requestFocus() }
                 } else {
@@ -492,7 +511,8 @@ private fun PlayerScreenContent(
     // 再连同控制条一起收起；自动收回不 commit，只有 OK / 返回才落盘。
     // 暂停时控制条常驻不收起：到点仍自动收回增益胶囊，但不隐藏底部控制条。
     LaunchedEffect(interactionEpoch, controlsVisible, coverFlowVisible, gainExpanded, state.isPlaying) {
-        // 2026-12-30：队列页同样 5 秒自动收起（暂停常显）；收起后焦点回当前播放曲封面。
+        // 2026-12-30：队列页同样 5 秒自动收起（暂停常显）。
+        // 44.66：保留最后浏览位置（browseIndex 不动），收起后焦点由焦点 effect 落回那张封面卡片，不再重置到当前曲。
         if (controlsVisible) {
             val timeoutMs =
                 if (gainExpanded) PlayerMetrics.GAIN_IDLE_TIMEOUT_MS else PlayerMetrics.CHROME_IDLE_TIMEOUT_MS
@@ -501,13 +521,7 @@ private fun PlayerScreenContent(
             gainExpanded = false
             if (state.isPlaying) {
                 controlsVisible = false
-                if (coverFlowVisible) {
-                    revealToShuffle = false
-                    if (latestQueueSize > 0) {
-                        snapScroll = true
-                        browseIndex = latestQueueIndex.coerceIn(0, latestQueueSize - 1)
-                    }
-                }
+                if (coverFlowVisible) revealToShuffle = false
             }
         }
     }
@@ -578,8 +592,9 @@ private fun PlayerScreenContent(
                 }
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 if (event.key == Key.Back) {
-                    // 队列页里也由根节点统一处理返回：
-                    //   控制栏可见 → 收起控制栏（焦点回当前曲封面）；控制栏隐藏 → 直接回播放页。
+                    // 队列页里也由根节点统一处理返回（44.66）：
+                    //   焦点在封面卡片（控制栏可见 / 隐藏）→ 直接退出队列页回播放页（控制栏隐藏 + 根节点）；
+                    //   焦点在控制栏（圆钮 / 队列按钮）→ 先收起控制栏，焦点回上次浏览的封面卡片，仍在队列页。
                     return@onPreviewKeyEvent if (coverFlowVisible || controlsVisible || gainExpanded) {
                         consumeBackKeyUp = true
                         if (gainExpanded) {
@@ -597,7 +612,7 @@ private fun PlayerScreenContent(
                 if (coverFlowVisible) {
                     // 封面层（控制栏隐藏）按 ↓：显示底部控制栏，焦点落随机播放；其余按键交给封面流。
                     // 控制栏可见时 ↓ 不在这里消费，交给封面行 focusProperties 的 down → 随机播放。
-                    // 按上永远到不了卡片：控制栏内圆钮 / 队列按钮的 up 都是 Cancel 或圆钮行。
+                    // 控制栏内圆钮的 ↑ 回上次浏览的封面卡片（44.66）；队列按钮 ↑ 仍回上次圆钮。
                     return@onPreviewKeyEvent if (event.key == Key.DirectionDown && !controlsVisible) {
                         revealQueueControls()
                         true
@@ -685,27 +700,33 @@ private fun PlayerScreenContent(
                 // 控制栏隐藏（焦点在封面卡片）时滚动后把焦点交回封面行；
                 // 关闭播放列表退场中，或控制栏显示、焦点在圆钮 / 队列按钮上时，封面流不能抢焦点。
                 requestFocusOnBrowse = coverFlowVisible && !controlsVisible,
+                // 44.66：记录焦点是否在封面卡片上；返回键据此区分「直接退出」与「先收起控制栏」。
+                onFocusChanged = { focused ->
+                    coverRowFocused = focused
+                    // 焦点回到卡片后，不再保留「唤出控制栏落随机」的挂起意图。
+                    if (focused) revealToShuffle = false
+                },
                 snapScroll = snapScroll,
                 onMove = { delta ->
                     if (state.queue.isNotEmpty()) {
                         snapScroll = false
                         browseIndex = (browseIndex + delta).coerceIn(state.queue.indices)
-                        // 2026-12-30 晚：封面卡片 ←/→ 浏览时直接收起底部控制栏，焦点留在封面卡片；
-                        // 只隐藏、不把自己拉回当前曲（与返回收起控制栏的归位行为不同）。
-                        if (controlsVisible) {
+                        // 封面卡片 ←/→ 浏览时直接收起底部控制栏，焦点留在封面卡片；
+                        // 只隐藏、不把自己拉回当前曲（返回收起控制栏同样保留浏览位置，44.66）。
+                        if (coverFlowVisible && controlsVisible && !gainExpanded) {
                             controlsVisible = false
                             revealToShuffle = false
                         }
                     }
                 },
-                onBack = ::closeQueueFlow,
+                onBack = ::exitQueueToPlayer,
                 onConfirm = {
                     val target = state.queue.getOrNull(browseIndex) ?: return@PlayerCoverFlow
                     // 选中的就是当前曲：当作「关列表」，同样一次退出。
                     if (browseIndex != state.queueIndex) {
                         confirmSelection(browseIndex)
                     } else {
-                        closeQueueFlow()
+                        exitQueueToPlayer()
                     }
                 },
                 artistColor = artistColor,
@@ -740,6 +761,7 @@ private fun PlayerScreenContent(
                 favoriteFocus = favoriteFocus,
                 lyricsFocus = lyricsFocus,
                 queueFocus = queueFocus,
+                queueCoverFocus = coverRowFocus,
                 onInteraction = { interactionEpoch++ },
                 onSeekBy = { delta ->
                     callbacks.onSeekBy(delta)

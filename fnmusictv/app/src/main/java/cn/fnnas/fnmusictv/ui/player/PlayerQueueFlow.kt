@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -125,13 +126,19 @@ fun PlayerCoverFlow(
      * 否则会盖掉「返回后焦点落回队列按钮」；队列页控制栏显示时焦点可能在圆钮 / 队列按钮上，同样不能抢。
      */
     requestFocusOnBrowse: Boolean = true,
-    /** true = 本次浏览序号变化需要瞬时居中（收起控制栏回当前曲 / 模式重排 / 预览），不做滚动动画。 */
+    /**
+     * 封面行焦点变化回调（44.66）：PlayerScreen 用它判断「返回键此刻落在封面卡片还是控制栏」——
+     * 落在卡片 → 直接退出队列页；落在控制栏 → 先收起控制栏。进入队列页 / 收起控制栏回卡片时也会触发。
+     */
+    onFocusChanged: (Boolean) -> Unit = {},
+    /** true = 本次浏览序号变化需要瞬时居中（模式重排 / 预览），不做滚动动画。 */
     snapScroll: Boolean,
     onMove: (Int) -> Unit,
     onConfirm: () -> Unit,
     /**
      * 返回键回调（焦点在封面行时由此显式接收）。
-     * 2026-12-30 起队列页的返回由 PlayerScreen 根节点预览统一分层处理；此回调保留作兜底。
+     * 2026-12-30 起队列页的返回由 PlayerScreen 根节点预览统一分层处理；44.66 起卡片上返回直接回播放页，
+     * 此回调保留作兜底。
      */
     onBack: () -> Unit,
     /** 歌手行颜色：与播放页左列歌手一致（由底色提亮得到），退场交叉淡化时不会跳色。 */
@@ -213,7 +220,7 @@ fun PlayerCoverFlow(
                 centerOnItem(listState, target)
             }
             // 滚动中可能被回收的 item 会带走焦点：滑完把焦点交回封面流这一行。
-            // 但关闭播放列表时（退场动画中）不要抢焦点，交给播放页的队列按钮；
+            // 但关闭播放列表时（退场动画中）不要抢焦点，交给返回目标（队列按钮 / 播放页根节点）；
             // 队列页控制栏显示时焦点可能在圆钮 / 队列按钮上，也不能抢。
             if (latestRequestFocusOnBrowse) {
                 runCatching { focusRequester.requestFocus() }
@@ -292,6 +299,8 @@ fun PlayerCoverFlow(
                         else -> false
                     }
                 }
+                // 焦点是否在封面卡片上：返回键据此区分「直接退出」与「先收起控制栏」（44.66）。
+                .onFocusChanged { onFocusChanged(it.isFocused) }
                 .focusable(),
             // 整体上移 clipExtra 后，用顶部 contentPadding 把内容推回原位：
             // 非聚焦封面的纵向位置不变，只是 LazyRow 的裁剪上沿多出一段余量。

@@ -119,6 +119,11 @@ fun PlayerControlBar(
     gainFocus: FocusRequester,
     lyricsFocus: FocusRequester,
     queueFocus: FocusRequester,
+    /**
+     * 队列页里圆钮行按 ↑ 的去向：回到「上次浏览/落在的那张封面卡片」（browseIndex 指向的卡，44.66）。
+     * 播放页传什么都不生效（up 仍是 Cancel）；每次进入队列页由 PlayerScreen 的 browseIndex 决定落点。
+     */
+    queueCoverFocus: FocusRequester,
     onInteraction: () -> Unit,
     onSeekBy: (Long) -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -140,6 +145,9 @@ fun PlayerControlBar(
         if (queuePage) lastCircle = QueueCircle.Shuffle
     }
     val circleDownFocus = if (queuePage) queueFocus else progressFocus
+    // 44.66：队列页里圆钮行全部 5 颗（随机 / 列表 / 单曲 / 收藏 / 增益收起态）按 ↑ 都回上次浏览的封面卡片。
+    // 增益展开时 ↑ 由 GainCapsuleButton 的 onPreviewKeyEvent 先吞掉调级（+1），不会走到这里。
+    val circleUpFocus = if (queuePage) queueCoverFocus else FocusRequester.Cancel
     val queueTabUpFocus = when (lastCircle) {
         QueueCircle.Shuffle -> shuffleFocus
         QueueCircle.RepeatAll -> repeatAllFocus
@@ -224,7 +232,7 @@ fun PlayerControlBar(
                     selectedAlpha = 0.31f,
                     unfocusedContentColor = PlayerColors.Text,
                     focusRequester = shuffleFocus,
-                    upFocus = FocusRequester.Cancel,
+                    upFocus = circleUpFocus,
                     downFocus = circleDownFocus,
                     leftFocus = if (queuePage) FocusRequester.Cancel else translationFocus,
                     rightFocus = repeatAllFocus,
@@ -245,7 +253,7 @@ fun PlayerControlBar(
                     selectedAlpha = 0.31f,
                     unfocusedContentColor = PlayerColors.Text,
                     focusRequester = repeatAllFocus,
-                    upFocus = FocusRequester.Cancel,
+                    upFocus = circleUpFocus,
                     downFocus = circleDownFocus,
                     leftFocus = shuffleFocus,
                     rightFocus = repeatOneFocus,
@@ -266,7 +274,7 @@ fun PlayerControlBar(
                     selectedAlpha = 0.31f,
                     unfocusedContentColor = PlayerColors.Text,
                     focusRequester = repeatOneFocus,
-                    upFocus = FocusRequester.Cancel,
+                    upFocus = circleUpFocus,
                     downFocus = circleDownFocus,
                     leftFocus = repeatAllFocus,
                     rightFocus = favoriteFocus,
@@ -287,7 +295,7 @@ fun PlayerControlBar(
                     description = if (favorite) "取消收藏当前歌曲" else "收藏当前歌曲",
                     selected = favorite,
                     focusRequester = favoriteFocus,
-                    upFocus = FocusRequester.Cancel,
+                    upFocus = circleUpFocus,
                     downFocus = circleDownFocus,
                     leftFocus = repeatOneFocus,
                     rightFocus = gainFocus,
@@ -306,7 +314,7 @@ fun PlayerControlBar(
                     gainLevel = gainLevel,
                     expanded = gainExpanded,
                     focusRequester = gainFocus,
-                    upFocus = FocusRequester.Cancel,
+                    upFocus = circleUpFocus,
                     downFocus = circleDownFocus,
                     leftFocus = favoriteFocus,
                     description = "音频增益，当前 ${audioGainLabel(gainLevel)}",
