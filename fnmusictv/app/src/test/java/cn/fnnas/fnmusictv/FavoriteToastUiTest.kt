@@ -38,7 +38,7 @@ import java.time.Duration
  * 覆盖：
  *  - 成功 / 取消 / 失败三种提示的文案、图标语义；
  *  - 位置：右缘 x=1840、顶 y=56、高 112（参考图实测）；
- *  - 默认总时长（淡入 200 + 停留 1200 + 淡出 300 = 1700）后自动消失；
+ *  - 默认总时长（淡入 200 + 停留 1500 + 淡出 300 = 2000）后自动消失；
  *  - 新提示替换：旧提示 120ms 快速退场，完全消失后才换新提示；
  *  - 切歌、打开队列页时提示立即淡出；
  *  - 队列页上同样能显示提示。
@@ -144,7 +144,7 @@ class FavoriteToastUiTest {
         rule.onNodeWithTag("favoriteToastIcon-Removed").assertDoesNotExist()
 
         // 不会一闪而过；总时长结束后节点移除。
-        // （Robolectric 下 Compose 帧时钟与 Looper 时钟推进速度不同，精确 1.7s 以真机录屏为准；
+        // （Robolectric 下 Compose 帧时钟与 Looper 时钟推进速度不同，精确 2s 以真机录屏为准；
         //   这里只断言「停留一段时间后自动消失」，时长常量由 FavoriteToastTimingTest 守住。）
         advance(500)
         card().assertExists()
