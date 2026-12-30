@@ -1,12 +1,13 @@
 # 真机验证报告
 
-> **当前状态（最近更新 2026-12-29）**
+> **当前状态（最近更新 2026-12-30）**
 > - **版本 / 正式包**：0.1.2 / ui80；`dist/飞牛音乐-fnmusictv-0.1.2-release.apk`（SHA-256 `e3bd0ba8…f41926`）。**未发新版**，正式包仍是 0.1.2 / ui80。
-> - **最新测试 APK**：`_work/apk/fnmusictv-0.1.2-artist-featured-shift-fix-2026-12-29.apk`（release / 0.1.2 / versionCode 3，24,485,267 bytes，SHA-256 `e0842ebab2cee45c2068f288db7344e1b1a5625833a7fb31bbc61465eba1f893`），含 `9ee4158` 代表专辑左移修复（44.60）+ `f4c75a1` 返回路径修复（44.59）+ `426f43d` 代表专辑聚焦放大（44.58）+ `de5169b` 歌手页参考差异修复 + `bb4ded2` 显示名映射 + 2026-12-29 全部已提交改动；已装电视并 AOT（`status=speed`）。上一测试包 `fnmusictv-0.1.2-artist-up-path-2026-12-29.apk`（`6af9c834…633e`，44.59）已被本包取代。
+> - **最新测试 APK**：`_work/apk/fnmusictv-0.1.2-player-paused-badge-2026-12-30.apk`（release / 0.1.2 / versionCode 3，24,493,515 bytes，SHA-256 `2053264a080d27b79e9f28be9e2c88a747b41f0eb1fcb17821ce383a7f0a6174`），含 `3e1de65` 播放页暂停态整改（44.61）+ `9ee4158` 代表专辑左移修复（44.60）+ `f4c75a1` 返回路径修复（44.59）+ `426f43d` 代表专辑聚焦放大（44.58）+ `de5169b` 歌手页参考差异修复 + `bb4ded2` 显示名映射 + 2026-12-29 全部已提交改动；已装电视并 AOT（`arm: [status=speed]`），设备内 `base.apk` SHA 一致。上一测试包 `fnmusictv-0.1.2-artist-featured-shift-fix-2026-12-29.apk`（`e0842eba…f893`，44.60）已被本包取代。
 > - **已提交（2026-12-28，本地 main，未 push）**：`a3f87f3` 专辑过渡页 / 详情页取色改为色相簇并保留色相（44.52）；`b0fb185` / `b6bbbe5` 播放页暂停时底部控制条常显（44.53）；`68a7d4f` / `f1d1484` / `2b11fda` / `cdf2854` 歌手页默认版式重做 + 边界 / 背景 / 回弹修复（44.54）。
 > - **已提交（2026-12-29，本地 main，未 push）**：vsync `9586709`（44.47）、ui81 队列 `bd5963e`（44.48）、ui82 在线歌词 `9588a70`（44.49）；44.55 的真机复测即基于含这三组改动的测试包。**`de5169b`**（44.57）歌手页 1→9 参考差异收口（`ArtistScreen.kt` / `Icons.kt` / `ArtistPageLayoutTest.kt`）；**`bb4ded2`**（44.57 补充）`David Tao` → `陶喆同名专辑` 客户端显示映射（`data/DisplayNames.kt` / `data/FnApi.kt` / 测试断言）；**`426f43d`**（44.58）代表专辑聚焦放大 1.043× 与参考 5/6/9 页几何对齐（`ArtistScreen.kt` / `ArtistPageLayoutTest.kt`）；**`f4c75a1`**（44.59）代表专辑左卡 ↑ 回第一行第一首，打破 7↔8 循环、底部 ↑ 可回顶部（`ArtistScreen.kt`）；**`9ee4158`**（44.60）删除 `focusAlbumCard()` 无条件右滚到行尾，默认 ↓ 到专辑行第一张保持左对齐、6→↓ 仍右对齐（`ArtistScreen.kt`，2 insertions / 3 deletions）。
-> - **全量单测**：**190 例 = 188 通过 + 2 跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`，真实 NAS 凭据未配）+ 0 失败 / 0 错误（2026-12-29，40 个测试类；`ArtistPageLayoutTest` 5 例）。
-> - **记录范围**：阶段一～四十三 + 44.1～44.60；最新五条为 44.56（2026-12-29 歌手页背景「模糊 → 清晰」过渡修复）、44.57（2026-12-29 歌手页按参考 1→9 修复焦点态 / 焦点链 / 专辑锚点，附 21s 演示视频）、44.58（2026-12-29 代表专辑聚焦放大 1.043×：1160×580→1210×605 / 边距 80 / 间距 40，附缩放录屏与 1→9 复测；9 号页对齐已由 44.60 改为默认路径左对齐）、44.59（2026-12-29 从底部按↑回顶部：代表专辑左卡↑→第一行第一首，打破 7↔8 循环，附「下到底部再上去」录屏）、**44.60（2026-12-29 默认 ↓ 到专辑行第一张不再左移代表专辑：删去 `focusAlbumCard()` 强制右滚，默认路径 09 左对齐、6→↓ 保持右对齐，附修复录屏与复测）**。
+> - **已提交（2026-12-30，本地 main，未 push）**：`3e1de65` 播放页暂停态整改（时间补零 `00:52` / `-02:44`、28×28 暂停图标仅暂停显示、拇指 3×16、已播放条左圆右直贴拇指、`TIME_ALPHA` 0.72→0.92；`PlayerMath.kt` / `PlayerStyle.kt` / `PlayerChrome.kt` / `PlayerScreen.kt` / 新增 `res/drawable-nodpi/player_pause_badge.png`；44.61）。
+> - **全量单测**：**192 例 = 190 通过 + 2 跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`，真实 NAS 凭据未配）+ 0 失败 / 0 错误（2026-12-30，40 个测试类；`PlayerMathTest` 9 例、`PlayerPauseChromeTest` 4 例）。
+> - **记录范围**：阶段一～四十三 + 44.1～44.61；最新五条为 44.57（2026-12-29 歌手页按参考 1→9 修复焦点态 / 焦点链 / 专辑锚点，附 21s 演示视频）、44.58（2026-12-29 代表专辑聚焦放大 1.043×：1160×580→1210×605 / 边距 80 / 间距 40，附缩放录屏与 1→9 复测；9 号页对齐已由 44.60 改为默认路径左对齐）、44.59（2026-12-29 从底部按↑回顶部：代表专辑左卡↑→第一行第一首，打破 7↔8 循环，附「下到底部再上去」录屏）、44.60（2026-12-29 默认 ↓ 到专辑行第一张不再左移代表专辑：删去 `focusAlbumCard()` 强制右滚，默认路径 09 左对齐、6→↓ 保持右对齐，附修复录屏与复测）、**44.61（2026-12-30 播放页暂停态整改：时间补零 `00:52` / `-02:44`、暂停图标 28×28 仅暂停显示、拇指 3×16、已播放条左圆右直贴拇指、`TIME_ALPHA` 0.92；附 0:52 对比与播放 / 暂停截图）**。
 >
 > 说明：本报告只记录**实际执行过**的测试与观察到的现象；未验证项单独列出，不视为通过。
 > 历史：阶段一～四十三（功能链路 D-01～D-18 → 界面复刻 → 播放页 / 登录页 / 首页 / 资料库 / 设置 / 搜索 / 专辑过渡页 → 1:1 复刻 Xbox 版 Apple Music，§2～§44）与 44.1～44.51（2026-12-20～2026-12-26，含 ui75～ui80、44.47 vsync、44.48 ui81、44.49 ui82、44.50 / 44.51 过渡页取色）按时间顺序保留在下方各节，头部不再展开。
@@ -2522,7 +2523,7 @@ adb -s 192.168.6.182:5555 shell "pidof com.miui.hybrid.tv; dumpsys window window
 - 另存在测试包 `_work/apk/fnmusictv-0.1.2-album-color-2026-12-28.apk`（2026-12-28 15:47 构建，SHA-256 `ef877dc3…31e6`），但同样未找到安装后的真机截图 / 报告 / 日志。
 - 待办：打开白 / 亮封面与《完美世界》等彩封面，对比过渡页与详情页底色是否一致、文字是否可读。
 
-**产物 / 状态**：最新测试包见 44.60（`_work/apk/fnmusictv-0.1.2-artist-featured-shift-fix-2026-12-29.apk`，SHA-256 `e0842eba…f893`，含全部已提交改动）；`dist/` 正式包仍 0.1.2 / ui80（`e3bd0ba8…f41926`）。
+**产物 / 状态**：最新测试包见 44.61（`_work/apk/fnmusictv-0.1.2-player-paused-badge-2026-12-30.apk`，SHA-256 `2053264a…a6174`，含全部已提交改动）；`dist/` 正式包仍 0.1.2 / ui80（`e3bd0ba8…f41926`）。
 
 ### 44.53 2026-12-28：播放页暂停时底部控制条常显（`b0fb185` / `b6bbbe5`）
 
@@ -2734,6 +2735,30 @@ adb -s 192.168.6.182:5555 shell "pidof com.miui.hybrid.tv; dumpsys window window
 
 ---
 
+### 44.61 2026-12-30：播放页暂停态整改（时间补零 / 28×28 暂停图标 / 拇指 3×16 / 已播放条左圆右直 / 时间亮度 0.92，`3e1de65`）
+
+**用户口径**：用户对比当前暂停图与参考图，确认 5 项整改：① 时间补零（`0:10`→`00:10`、`-3:26`→`-03:26`）；② 暂停时在已播放时间右侧 **16px** 加 **28×28** 白色暂停图标（仅暂停显示、纯显示、不可聚焦 / 点击）；③ 拇指 **4×16→3×16**（上下各出轨道 1px）；④ 已播放条**左圆右直**、右端贴住拇指无缝；⑤ `TIME_ALPHA` **0.72→0.92**（已播放 / 剩余时间 / 图标统一，用户选 A）。目标采样 0:52（`00:52` / `-02:44`）。
+
+**改动**：`PlayerMath.formatTime` `%d:%02d`→`%02d:%02d`（`remainingTime` 复用）；`PlayerStyle` `PROGRESS_THUMB_WIDTH 4→3`、`TIME_ALPHA 0.72→0.92`、新增 `PAUSE_BADGE_SIZE=28` / `PAUSE_BADGE_GAP=16`；`PlayerChrome` 已播放条改全宽圆角胶囊 + `clipRect(right = playedX)`（左端保留圆角、右端在 `playedX` 处直角裁断并由拇指盖住）、拇指改 `drawRoundRect` 3×16、时间行仅 `!isPlaying` 时显示 28×28 暂停图标（`ColorFilter.tint(Color.White)` + `.alpha(TIME_ALPHA)`、`contentDescription=null`、不可聚焦 / 点击、`testTag("playerPausedBadge")`、x=已播放时间右缘+16 并夹在轨道右端内、y=(32−28)/2、`offset` 放在 `size` / `alpha` 之外）；`PlayerScreen` 向 `PlayerControlBar` 传 `isPlaying = state.isPlaying`；新增 `res/drawable-nodpi/player_pause_badge.png`（源 `am素材/图标素材/暂停图标.png`，352×352 RGBA，未改原素材）。提交 `3e1de65`；未 push、未发版。
+
+**真机验证**（2026-12-30 09:36–09:59；新包 `_work/apk/fnmusictv-0.1.2-player-paused-badge-2026-12-30.apk`，24,493,515 bytes，SHA-256 `2053264a080d27b79e9f28be9e2c88a747b41f0eb1fcb17821ce383a7f0a6174`，release / 0.1.2 / versionCode 3；已装电视 + AOT `arm: [status=speed]`，设备内 `base.apk` SHA 一致；上一测试包 `fnmusictv-0.1.2-artist-featured-shift-fix-2026-12-29.apk`（`e0842eba…f893`，44.60）已被本包取代；小米电视 1920×1080，`screencap` 原始截图，音量 0）：
+
+- **暂停 0:52**（`verify/28-paused-0052-final.png`）：已播放 `00:52`、剩余 `-02:44`；轨道 y=897..910（高 14）；拇指 x=505..508（加权列 506..508，宽 3）、y=896..911（高 16，上下各出轨道 1px）；已播放条右端 x=505，逐行 gap=0（14 行）、右端列满高 14/14；已播放时间字形 x=472..541 / y=926..944，中心 x=507.0（相对拇指加权中心 +0.42px，仍以拇指为中心）；剩余时间 x=1758..1838；暂停图标 x=559..585 / y=922..949（抗锯齿 bbox 27×28，目标 28×28），中心 (572.5, 936.0)（相对时间中心 y +0.5px），距已播放时间右缘 17px（布局 16px，墨迹 bbox 口径），峰值 240.1；时间峰值 241.1、剩余峰值 241.1。
+- **暂停 00:01**（`verify/27-paused-early-final.png`）：`00:01` / `-03:35`，暂停图标显示。
+- **播放中**（`verify/29-playing-controls-final.png`）：播放 00:53、控制条仍可见，无暂停图标（图标仅 `!isPlaying` 显示）。
+- **测量脚本**（`verify/measure_player_pause.py`）：`--check` 暂停 **11/11**、播放 **8/8**；日志 `verify/measure-28-paused-0052.txt`、`verify/measure-29-playing-controls.txt`。
+- **已知边界（未修，仅记录）**：`verify/26-near-end.png`（暂停约 03:35）——接近结尾时已播放时间原本就会按既有 `trackWidth - elapsedWidth` 夹到右端、与右对齐的剩余时间重叠；暂停图标同样夹在轨道右端（x≈1812..1840）并与剩余时间重叠。该重叠属于既有时间夹取行为 + 本轮图标夹取，未在本轮改造；目标 0:52 不触发，**不能表述为“永不重叠”**。
+- **未验证 / 未复测**：0:00 处无已播放条 / 拇指被左端裁切，本轮未测；进度条聚焦光晕在暂停态的显隐本轮未单独截图复测（代码未动）；其他页面与焦点链未回归（代码未动，按“未改、未复测”记录）。
+
+**单测**：全量 **192 例 = 190 通过 + 2 跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`，真实 NAS 凭据未配）+ 0 失败 / 0 错误（40 个测试类）；`PlayerMathTest` 9 例（期望改为补零：`00:00` / `00:09` / `01:01` / `62:03` / `-02:27` 等）；`PlayerPauseChromeTest` **4 例**（新增 `pausedBadgeShowsOnlyWhilePaused`：暂停显示 / 播放隐藏；`timeLabelsAreZeroPadded`：`00:00` / `-04:05`，并校验暂停图标 28×28、在时间右侧、与时间行垂直居中）。
+
+**证据 / 产物**（`_work/player-paused-icon-2026-12-30/verify/`）：`28-paused-0052-final.png`（暂停 0:52 定格）、`27-paused-early-final.png`（暂停 00:01）、`29-playing-controls-final.png`（播放中控制条可见、无图标）、`26-near-end.png`（结尾边界）、`compare-control-bar.png` / `compare-full.png` / `compare-thumb-zoom.png`（含参考对比）、`measure_player_pause.py`、`measure-28-paused-0052.txt`、`measure-29-playing-controls.txt`、`reference-baseline.md`、`device-verify-2026-12-30.md`（最终验证报告：脚本复跑、边界说明与证据核对）；旧参考图保留在 `.../reference/`。
+
+**未改**：轨道高度 / 未播放与已播放颜色 / 进度条左右边距 / 焦点光晕 18×28 / 控制条常显与返回分层 / 焦点链 / 歌词 / 队列 / 三圆 / 歌手页；播放 / 暂停逻辑未改。
+**电视状态**：收尾已回主页「主页」默认顶部（非播放页），`STREAM_MUSIC=0`、`stay_on_while_plugged_in=0`、`mWakefulness=Asleep`；设备内 `base.apk` SHA 与 `2053264a…a6174` 一致、AOT `status=speed`。
+
+---
+
 ## 45. 未解决 / 已知偏差
 
 ### 45.1 ISSUE-01 已修复
@@ -2861,4 +2886,5 @@ adb -s 192.168.6.182:5555 shell "pidof com.miui.hybrid.tv; dumpsys window window
 - 代表专辑聚焦放大（44.58，`426f43d`，2026-12-29 晚）：基础卡 **1160×580** → 聚焦绕中心 **1.043× → 1210×605**（220ms 绘制缩放）；行边距 80、间距 40，80 边距进滚动内容（左卡 55..1265 / 右卡 655..1865）；横向显式滚动（左 0 / 右 600），9 号页代表行右对齐（44.58 旧口径；44.60 已改为默认路径左对齐、6→↓ 保持右对齐）；行2 锚 26、标题 196..224、卡顶 250/1072、专辑行锚 320；卡内文字 450/493/531,568,606；专辑行标题/年份居中、labelShift 26、封面上间距 5；5/6/8 专辑区下移 18px。单测 **190 例 = 188 通过 + 2 跳过**；`measure.py` 硬门禁 109/109 + 参考项 20/20；缩放录屏 `zoom-transition.mp4`（9.69s）显示左卡 1164→1178→1196→1210；演示视频 `artist-featured-demo-2026-12-29-30fps.mp4`（13.97s，1080p30）；测试包 `fnmusictv-0.1.2-artist-featured-scale-2026-12-29.apk`（`2a40c827…0d7c`）。仍未改：顶部右侧圆钮 7px、未聚焦圆 66、音乐视频行、NAS `David Tao` 标签。
 - 代表专辑返回路径修复（44.59，`f4c75a1`，2026-12-29 晚）：旧包从底部按 ↑ 为 9→8→7→8→7→8…（代表专辑左卡 ↔ 第二行第一首循环）；修法：左卡 ↑→第一行第一首、右卡 ↑→第二行第一首不变（6→7 / 7→8 / 8→9 保持）；底部 ↑ 路径 9→8→第一行第一首→播放。全量单测 190=188+2 跳过；新包 `fnmusictv-0.1.2-artist-up-path-2026-12-29.apk`（`6af9c834…633e`，44.59 测试包，已被 44.60 shift-fix 包取代）；录屏 `artist-page-down-up-2026-12-29-30fps.mp4`（14.63s）；报告 `verify/REPORT-up-path.md`。
 - 代表专辑默认路径左移修复（44.60，`9ee4158`，2026-12-29 晚）：默认顶部连续 ↓×4 到专辑行第一张时代表专辑第一张不再左移；根因是 `focusAlbumCard()` 无条件 `revealFeaturedCard(topAlbums.lastIndex)`（44.58 为对齐参考图 9 加入）；用户确认参考图 9 有误、09 应左对齐，采用 Option A 删除该调用：默认 ↓×4 与 1→9 的 8→9 均左对齐（左卡 80..1240、右卡可见 1280..1920）、6→↓ 保持右对齐（−520..640 / 680..1840）；04 左 / 07 右、44.59 返回路径、专辑详情返回不变。`measure.py` 09 默认期望 left，并新增 `--expect-09-align right` 供参考图 / 旧帧自洽验证；新 `measure.txt` 109/109 + 20/20，参考 right 与旧帧 right 复测各 109/109 + 20/20；全量单测 **190=188+2**；新包 `fnmusictv-0.1.2-artist-featured-shift-fix-2026-12-29.apk`（`e0842eba…f893`）；新录屏 `artist-page-down-up-fix-2026-12-29-30fps.mp4`（12.80s）；交接 `.dsh-handoff/handoff-session-artist-featured-shift-fix-2026-12-29.md`。未改：顶部右侧圆钮 7px、未聚焦圆 66、音乐视频行、NAS `David Tao` 标签。
-- 当前状态汇总（2026-12-29 晚）：正式包 0.1.2 / ui80（`e3bd0ba8…f41926`）未发新版；最新测试包 `_work/apk/fnmusictv-0.1.2-artist-featured-shift-fix-2026-12-29.apk`（`e0842eba…f893`）含 `9ee4158` 默认 ↓ 到专辑行第一张保持左对齐 + `f4c75a1` 返回路径修复 + `426f43d` 代表专辑聚焦放大 + `de5169b` 歌手页 1→9 收口 + `bb4ded2` 显示名映射 + `2e9821d` 背景过渡 + 2026-12-29 提交的 vsync/队列/歌词；上一测试包为 `_work/apk/fnmusictv-0.1.2-artist-up-path-2026-12-29.apk`（`6af9c834…633e`，44.59）；全量单测 **190 例 = 188 通过 + 2 跳过**；QA 记录到 44.60；**未 push、未发新版**（既有正式版 0.1.2 / ui80 不变）。
+- 播放页暂停态整改（44.61，`3e1de65`，2026-12-30）：用户对比参考图确认 5 项；时间补零（`00:52` / `-02:44`）；暂停图标 28×28、距已播放时间 16px、仅暂停显示、纯显示（白色 tint + 0.92 alpha、不可聚焦 / 点击、`testTag("playerPausedBadge")`）；拇指 3×16；已播放条左圆右直贴拇指；`TIME_ALPHA` 0.72→0.92（已播放 / 剩余 / 图标统一，用户选 A）。`PlayerMathTest` 9、`PlayerPauseChromeTest` 4（新增 `pausedBadgeShowsOnlyWhilePaused` / `timeLabelsAreZeroPadded`）；全量单测 **192 例 = 190 通过 + 2 跳过**（0 失败 / 0 错误）；真机 0:52 实测：拇指宽 3 / 高 16（y=896..911）、已播放条右端逐行 gap=0、图标 x=559..585 / y=922..949（27×28 抗锯齿 bbox）、距时间右缘 17px（布局 16px）、时间中心 x=507.0、峰值 241.1 / 剩余 241.1 / 图标 240.1，脚本暂停 11/11 + 播放 8/8；新包 `_work/apk/fnmusictv-0.1.2-player-paused-badge-2026-12-30.apk`（`2053264a…a6174`，24,493,515 bytes）；证据 `_work/player-paused-icon-2026-12-30/verify/`；交接 `.dsh-handoff/handoff-session-player-paused-badge-2026-12-30.md`。已知边界：接近结尾（约 03:35）时间与图标夹到轨道右端、与剩余时间重叠，属既有夹取行为，未修。
+- 当前状态汇总（2026-12-30 上午）：正式包 0.1.2 / ui80（`e3bd0ba8…f41926`）未发新版；最新测试包 `_work/apk/fnmusictv-0.1.2-player-paused-badge-2026-12-30.apk`（`2053264a…a6174`）含 `3e1de65` 播放页暂停态整改（44.61）+ `9ee4158` 默认 ↓ 到专辑行第一张保持左对齐 + `f4c75a1` 返回路径修复 + `426f43d` 代表专辑聚焦放大 + `de5169b` 歌手页 1→9 收口 + `bb4ded2` 显示名映射 + `2e9821d` 背景过渡 + 2026-12-29 提交的 vsync/队列/歌词；上一测试包为 `_work/apk/fnmusictv-0.1.2-artist-featured-shift-fix-2026-12-29.apk`（`e0842eba…f893`，44.60）；全量单测 **192 例 = 190 通过 + 2 跳过**；QA 记录到 44.61；**未 push、未发新版**（既有正式版 0.1.2 / ui80 不变）。

@@ -1,5 +1,15 @@
 # 变更记录
 
+## [未发布] — 2026-12-30 · 播放页暂停态整改（时间补零 / 28×28 暂停图标 / 拇指 3×16 / 已播放条左圆右直 / 时间亮度 0.92，`3e1de65`，44.61）
+
+- **问题**：用户对比当前暂停画面与参考图，发现 5 处差异：时间未补零（`0:10` / `-3:26`）；暂停时已播放时间右侧缺 28×28 暂停图标；拇指 4×16 且 `drawLine + Round` 实际可见高 20px；已播放条右端圆头收口在拇指左侧留下暗楔形缺口；时间白 72% 明显暗于参考（约 90%+ 白）。
+- **修法**（`PlayerMath.kt` / `PlayerStyle.kt` / `PlayerChrome.kt` / `PlayerScreen.kt` + 新增 `res/drawable-nodpi/player_pause_badge.png`，提交 `3e1de65`）：`formatTime` `%d:%02d`→`%02d:%02d`（`00:52` / `-02:44`）；`PROGRESS_THUMB_WIDTH 4→3`、`TIME_ALPHA 0.72→0.92`、新增 `PAUSE_BADGE_SIZE=28` / `PAUSE_BADGE_GAP=16`；已播放条改全宽圆角胶囊 + `clipRect(right = playedX)`（左圆右直、右端贴拇指无缝）；拇指改 `drawRoundRect` 3×16（上下各出轨道 1px）；时间行仅 `!isPlaying` 时显示 28×28 白色暂停图标（距已播放时间 16px、与时间行垂直居中、`contentDescription=null`、不可聚焦 / 点击、`testTag("playerPausedBadge")`、x 夹在轨道右端内；`offset` 放在 `size` / `alpha` 之外）；`PlayerScreen` 传入 `state.isPlaying`；图标源 `am素材/图标素材/暂停图标.png`（染白），未改原素材。时间 / 剩余时间 / 图标统一 0.92（用户选 A）。
+- **验证**（2026-12-30 09:36–09:59，真机 1920×1080，音量 0）：暂停 0:52 → `00:52` / `-02:44`；拇指 x=505..508（宽 3）/ y=896..911（高 16）；已播放条右端 x=505，逐行 gap=0、右端列满高 14/14；图标 x=559..585 / y=922..949（抗锯齿 bbox 27×28）、距已播放时间右缘 17px（布局 16px）、中心 (572.5, 936.0)；时间中心 x=507.0（相对拇指加权中心 +0.42px）；峰值时间 241.1 / 剩余 241.1 / 图标 240.1；`measure_player_pause.py --check` 暂停 11/11、播放 8/8。暂停 00:01（`00:01` / `-03:35`）图标显示；播放 00:53、控制条可见时无图标。已知边界（未修）：接近结尾（约 03:35）已播放时间与图标夹到轨道右端、与剩余时间重叠（既有夹取 + 本轮图标夹取，目标 0:52 不触发）；0:00 左端裁切与暂停态聚焦光晕未单独复测。
+- **测试**：`PlayerMathTest` 9 例（期望改补零）；`PlayerPauseChromeTest` 4 例（新增 `pausedBadgeShowsOnlyWhilePaused` / `timeLabelsAreZeroPadded`，后者并校验图标 28×28、在时间右侧、与时间行垂直居中）；全量单测 **192 例 = 190 通过 + 2 跳过**（0 失败 / 0 错误，40 个测试类）。
+- **产物**：APK `_work/apk/fnmusictv-0.1.2-player-paused-badge-2026-12-30.apk`（24,493,515 bytes，SHA-256 `2053264a080d27b79e9f28be9e2c88a747b41f0eb1fcb17821ce383a7f0a6174`，release / 0.1.2 / versionCode 3；已装电视 + AOT `arm: [status=speed]`，设备内 `base.apk` SHA 一致）；电视已收尾（回主页默认顶部、音量 0、`stay_on_while_plugged_in=0`、关屏 Asleep）。
+- **证据**：`_work/player-paused-icon-2026-12-30/verify/`（`28-paused-0052-final.png`、`27-paused-early-final.png`、`29-playing-controls-final.png`、`26-near-end.png`、`compare-control-bar.png` / `compare-full.png` / `compare-thumb-zoom.png`、`measure_player_pause.py`、`measure-28-paused-0052.txt`、`measure-29-playing-controls.txt`、`reference-baseline.md`；旧参考图保留在 `reference/`）。
+- **状态**：本地提交 `3e1de65`（代码），**未 push、未发版**；正式包仍 0.1.2 / ui80；qa-device 44.61、design-spec v32 / §8、交接 `handoff-session-player-paused-badge-2026-12-30.md`。未改：轨道高度 / 轨道颜色 / 进度条边距 / 焦点光晕 / 控制条常显与返回分层 / 焦点链 / 歌词 / 队列 / 三圆 / 歌手页。
+
 ## [未发布] — 2026-12-29 · 歌手页进入专辑行不再强制代表行右对齐（`9ee4158`，44.60）
 
 - **问题**：用户反馈默认顶部连续按 ↓ 到专辑行第一张（09）时，代表专辑第一张被错误左移；此前 05 代表行在左对齐，到 09 被整行从 scroll 0 滚到 600。
