@@ -2,12 +2,12 @@
 
 > **当前状态（最近更新 2026-12-30）**
 > - **版本 / 正式包**：0.1.2 / ui80；`dist/飞牛音乐-fnmusictv-0.1.2-release.apk`（SHA-256 `e3bd0ba8…f41926`）。**未发新版**，正式包仍是 0.1.2 / ui80。
-> - **最新测试 APK**：`_work/apk/fnmusictv-0.1.2-paused-badge-icon-2026-12-30.apk`（release / 0.1.2 / versionCode 3，24,485,323 bytes，SHA-256 `6928f50951d30637fdeab2778e8b67add34c7936cddd52d4405d4b0f68917507`），含 `180e718` 暂停图标预烘焙（44.61 补充）+ `3e1de65` 播放页暂停态整改（44.61）+ `9ee4158` 代表专辑左移修复（44.60）+ `f4c75a1` 返回路径修复（44.59）+ `426f43d` 代表专辑聚焦放大（44.58）+ `de5169b` 歌手页参考差异修复 + `bb4ded2` 显示名映射 + 2026-12-29 全部已提交改动；已装电视并 AOT（`arm: [status=speed]`），设备内 `base.apk` SHA 一致。上一测试包 `fnmusictv-0.1.2-player-paused-badge-2026-12-30.apk`（`2053264a…a6174`，含 `3e1de65`）已被本包取代。
+> - **最新测试 APK**：`_work/apk/fnmusictv-0.1.2-player-play-modes-2026-12-30.apk`（release / 0.1.2 / versionCode 3，24,489,587 bytes，SHA-256 `939daf19c2ddb9802c37d603bb2f2bab26393c5c4d93f61b2f9ae09b7115acab`），含 `ffcb595` 播放页 / 队列页播放模式 + 队列页底部控制栏（44.62）+ 既有全部已提交改动（`180e718` 暂停图标预烘焙 + `3e1de65` 播放页暂停态整改（44.61）+ `9ee4158` 代表专辑左移修复（44.60）+ `f4c75a1` 返回路径修复（44.59）+ `426f43d` 代表专辑聚焦放大（44.58）+ `de5169b` 歌手页参考差异修复 + `bb4ded2` 显示名映射 + 2026-12-29 全部已提交改动）；已装电视并 AOT（`arm: [status=speed]`），设备内 `base.apk` SHA 一致。上一测试包 `fnmusictv-0.1.2-paused-badge-icon-2026-12-30.apk`（`6928f509…7507`，含 `3e1de65` + `180e718`）已被本包取代；中途曾构建同名包 `ca9ebbb9…beb8`，已被最终包取代。
 > - **已提交（2026-12-28，本地 main，未 push）**：`a3f87f3` 专辑过渡页 / 详情页取色改为色相簇并保留色相（44.52）；`b0fb185` / `b6bbbe5` 播放页暂停时底部控制条常显（44.53）；`68a7d4f` / `f1d1484` / `2b11fda` / `cdf2854` 歌手页默认版式重做 + 边界 / 背景 / 回弹修复（44.54）。
 > - **已提交（2026-12-29，本地 main，未 push）**：vsync `9586709`（44.47）、ui81 队列 `bd5963e`（44.48）、ui82 在线歌词 `9588a70`（44.49）；44.55 的真机复测即基于含这三组改动的测试包。**`de5169b`**（44.57）歌手页 1→9 参考差异收口（`ArtistScreen.kt` / `Icons.kt` / `ArtistPageLayoutTest.kt`）；**`bb4ded2`**（44.57 补充）`David Tao` → `陶喆同名专辑` 客户端显示映射（`data/DisplayNames.kt` / `data/FnApi.kt` / 测试断言）；**`426f43d`**（44.58）代表专辑聚焦放大 1.043× 与参考 5/6/9 页几何对齐（`ArtistScreen.kt` / `ArtistPageLayoutTest.kt`）；**`f4c75a1`**（44.59）代表专辑左卡 ↑ 回第一行第一首，打破 7↔8 循环、底部 ↑ 可回顶部（`ArtistScreen.kt`）；**`9ee4158`**（44.60）删除 `focusAlbumCard()` 无条件右滚到行尾，默认 ↓ 到专辑行第一张保持左对齐、6→↓ 仍右对齐（`ArtistScreen.kt`，2 insertions / 3 deletions）。
-> - **已提交（2026-12-30，本地 main，未 push）**：`3e1de65` 播放页暂停态整改（时间补零 `00:52` / `-02:44`、28×28 暂停图标仅暂停显示、拇指 3×16、已播放条左圆右直贴拇指、`TIME_ALPHA` 0.72→0.92；`PlayerMath.kt` / `PlayerStyle.kt` / `PlayerChrome.kt` / `PlayerScreen.kt` / 新增 `res/drawable-nodpi/player_pause_badge.png`；44.61）；`180e718` 暂停图标预烘焙（仅 `res/drawable-nodpi/player_pause_badge.png`：352×352 源图直拷 → 28×28 RGBA、RGB 纯白 + alpha、889 bytes；源 alpha `MaxFilter(5)` 外扩 2px 后 LANCZOS 降采样，消除运行时缩放发糊；44.61 补充）。
-> - **全量单测**：**192 例 = 190 通过 + 2 跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`，真实 NAS 凭据未配）+ 0 失败 / 0 错误（2026-12-30，40 个测试类；`PlayerMathTest` 9 例、`PlayerPauseChromeTest` 4 例；`180e718` 资源变更后复跑仍为 192 = 190 + 2）。
-> - **记录范围**：阶段一～四十三 + 44.1～44.61；最新五条为 44.57（2026-12-29 歌手页按参考 1→9 修复焦点态 / 焦点链 / 专辑锚点，附 21s 演示视频）、44.58（2026-12-29 代表专辑聚焦放大 1.043×：1160×580→1210×605 / 边距 80 / 间距 40，附缩放录屏与 1→9 复测；9 号页对齐已由 44.60 改为默认路径左对齐）、44.59（2026-12-29 从底部按↑回顶部：代表专辑左卡↑→第一行第一首，打破 7↔8 循环，附「下到底部再上去」录屏）、44.60（2026-12-29 默认 ↓ 到专辑行第一张不再左移代表专辑：删去 `focusAlbumCard()` 强制右滚，默认路径 09 左对齐、6→↓ 保持右对齐，附修复录屏与复测）、**44.61（2026-12-30 播放页暂停态整改：时间补零 `00:52` / `-02:44`、暂停图标 28×28 仅暂停显示、拇指 3×16、已播放条左圆右直贴拇指、`TIME_ALPHA` 0.92；附 0:52 对比与播放 / 暂停截图；含图标预烘焙补充 `180e718`：28×28 预烘焙 alpha 蒙版、附 8× 放大对比）**。
+> - **已提交（2026-12-30，本地 main，未 push）**：`3e1de65` 播放页暂停态整改（时间补零 `00:52` / `-02:44`、28×28 暂停图标仅暂停显示、拇指 3×16、已播放条左圆右直贴拇指、`TIME_ALPHA` 0.72→0.92；`PlayerMath.kt` / `PlayerStyle.kt` / `PlayerChrome.kt` / `PlayerScreen.kt` / 新增 `res/drawable-nodpi/player_pause_badge.png`；44.61）；`180e718` 暂停图标预烘焙（仅 `res/drawable-nodpi/player_pause_badge.png`：352×352 源图直拷 → 28×28 RGBA、RGB 纯白 + alpha、889 bytes；源 alpha `MaxFilter(5)` 外扩 2px 后 LANCZOS 降采样，消除运行时缩放发糊；44.61 补充）；`ffcb595` 播放页 / 队列页播放模式整改（`PlayMode { ListLoop, SingleLoop, Shuffle }` 三选一互斥、默认列表循环、随机重排 / 切换恢复原顺序、`moveMediaItems` 原地重排；播放页 6 圆钮 + 队列页底部控制栏 + 队列页焦点 / 返回分层 + 封面层 ↓ / OK；专辑页随机按钮统一；`PlayerController.kt` / `PlayerChrome.kt` / `PlayerScreen.kt` / `PlayerQueueFlow.kt` / `AppRoot.kt` / `PreviewActivity.kt` / 3 个新图标 / 测试；44.62）。
+> - **全量单测**：**226 例 = 224 通过 + 2 跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`，真实 NAS 凭据未配）+ 0 失败 / 0 错误（2026-12-30，42 个测试类；新增 `PlayModeQueueTest` 20 例（4 纯函数 + 16 Robolectric 控制器）、`PlayerModesUiTest` 9 例（Robolectric 语义 / 几何 / 自动收起 / 返回分层）；`HomeScreenshotTest` 19→24（新增 5 个预览）、`PlayerPauseChromeTest` 4 例不变（回调改为 `onSelectPlayMode`）；`PlayerMathTest` 9 例）。
+> - **记录范围**：阶段一～四十三 + 44.1～44.62；最新五条为 44.58（2026-12-29 代表专辑聚焦放大 1.043×：1160×580→1210×605 / 边距 80 / 间距 40，附缩放录屏与 1→9 复测；9 号页对齐已由 44.60 改为默认路径左对齐）、44.59（2026-12-29 从底部按↑回顶部：代表专辑左卡↑→第一行第一首，打破 7↔8 循环，附「下到底部再上去」录屏）、44.60（2026-12-29 默认 ↓ 到专辑行第一张不再左移代表专辑：删去 `focusAlbumCard()` 强制右滚，默认路径 09 左对齐、6→↓ 保持右对齐，附修复录屏与复测）、44.61（2026-12-30 播放页暂停态整改：时间补零 `00:52` / `-02:44`、暂停图标 28×28 仅暂停显示、拇指 3×16、已播放条左圆右直贴拇指、`TIME_ALPHA` 0.92；附 0:52 对比与播放 / 暂停截图；含图标预烘焙补充 `180e718`：28×28 预烘焙 alpha 蒙版、附 8× 放大对比）、**44.62（2026-12-30 播放页 / 队列页播放模式 + 队列页底部控制栏：随机 / 列表循环 / 单曲循环三选一互斥、默认列表循环、随机重排与恢复、6 圆钮 / 队列页 5 圆钮、当前页队列 tab、歌词 / 进度条不可聚焦、5s 自动收起 / 暂停常显、返回分层、封面层 ↓ / OK、专辑页随机统一；附焦点测量 / 录屏 / 离线截图；已知边界见 44.62）**。
 >
 > 说明：本报告只记录**实际执行过**的测试与观察到的现象；未验证项单独列出，不视为通过。
 > 历史：阶段一～四十三（功能链路 D-01～D-18 → 界面复刻 → 播放页 / 登录页 / 首页 / 资料库 / 设置 / 搜索 / 专辑过渡页 → 1:1 复刻 Xbox 版 Apple Music，§2～§44）与 44.1～44.51（2026-12-20～2026-12-26，含 ui75～ui80、44.47 vsync、44.48 ui81、44.49 ui82、44.50 / 44.51 过渡页取色）按时间顺序保留在下方各节，头部不再展开。
@@ -1179,6 +1179,8 @@ adb shell input tap 200 950   # 触摸（仅模拟器调试用）
 ---
 
 ## 33. 阶段三十二：播放页封面流两段式返回（E06，2026-12-03）
+
+> **现行口径（2026-12-30 / 44.62）**：队列页返回改为分层——控制栏可见时先收起控制栏、焦点回当前曲封面；控制栏隐藏时直接回播放页；旧两段式「第一下回当前曲、第二下退出」已取消。本节仅作历史记录。
 
 真机（`192.168.1.50:5555`，release + AOT）。**验收以按键为准**，全程 `adb shell input keyevent`，
 用「连续截图 + md5 比对」确认每一帧是否真的变化（不靠肉眼描述）。
@@ -2523,7 +2525,7 @@ adb -s 192.168.6.182:5555 shell "pidof com.miui.hybrid.tv; dumpsys window window
 - 另存在测试包 `_work/apk/fnmusictv-0.1.2-album-color-2026-12-28.apk`（2026-12-28 15:47 构建，SHA-256 `ef877dc3…31e6`），但同样未找到安装后的真机截图 / 报告 / 日志。
 - 待办：打开白 / 亮封面与《完美世界》等彩封面，对比过渡页与详情页底色是否一致、文字是否可读。
 
-**产物 / 状态**：最新测试包见 44.61（`_work/apk/fnmusictv-0.1.2-paused-badge-icon-2026-12-30.apk`，SHA-256 `6928f509…7507`，含全部已提交改动）；`dist/` 正式包仍 0.1.2 / ui80（`e3bd0ba8…f41926`）。
+**产物 / 状态**：最新测试包见 44.62（`_work/apk/fnmusictv-0.1.2-player-play-modes-2026-12-30.apk`，SHA-256 `939daf19…acab`，含全部已提交改动）；`dist/` 正式包仍 0.1.2 / ui80（`e3bd0ba8…f41926`）。
 
 ### 44.53 2026-12-28：播放页暂停时底部控制条常显（`b0fb185` / `b6bbbe5`）
 
@@ -2766,6 +2768,55 @@ adb -s 192.168.6.182:5555 shell "pidof com.miui.hybrid.tv; dumpsys window window
 
 ---
 
+### 44.62 2026-12-30：播放页 / 队列页播放模式整改 + 队列页底部控制栏（随机 / 列表循环 / 单曲循环，`ffcb595`）
+
+**用户口径**：见 `.dsh-handoff/impl-player-playback-modes-queue-bar-2026-12-30.md` §1（2026-12-30 17:2x 逐条确认）：播放模式三选一互斥、默认列表循环、每次冷启动重置；播放页圆钮行 6 个（翻译 / 随机播放 / 列表循环 / 单曲循环 / 收藏 / 音频增益）；队列页显示同一套底部控制栏（翻译渐隐、5 圆钮），播放中 5s 自动收起、暂停常显；队列页焦点只在控制栏（初始队列按钮；↑→随机；圆钮↓→队列按钮；歌词灰且不可聚焦、进度条不可聚焦）；封面层 ←/→ 只移焦点、OK 确认、↓ 唤出控制栏（焦点随机）、返回直接回播放页；随机 = 当前曲固定第 1 位 + 其余打乱、切回恢复原顺序、随机末首播完停止；点已亮模式无反应；专辑页随机按钮统一；不补简介、不做 ∞ 与 "…"、不持久化模式。
+
+**改动**（提交 `ffcb595`，13 文件 +1592/−210；未 push、未发版）：
+- `player/PlayerController.kt`：新增 `enum class PlayMode { ListLoop, SingleLoop, Shuffle }`（默认 `ListLoop`）；`setPlayMode` 同模式 no-op；随机把队列重排为 `[当前曲] + 其余打乱`，用 ExoPlayer `moveMediaItems` 原地重排（当前曲不中断、播放位置不变）、`repeatMode=OFF`；切回列表 / 单曲恢复 `originalQueue` 原顺序、当前曲回原位置，并设 `ALL` / `ONE`；`playQueue(..., mode=)` 支持指定 / 继承模式；`repeatMode` / `shuffle` / `toggleShuffle` / `cycleRepeat` / `RepeatMode` 已删除。
+- `ui/player/PlayerChrome.kt`：6 圆钮（位置 1300/1394/1488/1582/1676/1770、y=797..867、70px、间距 24）；模式点亮 31% 白圆底 + 白图标、未点亮 8%；队列页翻译渐隐 220ms（右对齐，其余 5 圆钮位置不动）；队列页队列 tab 当前页 31% 泡泡、歌词 tab 灰（图标白 30%）且不可聚焦、进度条不可聚焦；`lastCircle` 记住最后一颗圆钮，队列按钮 ↑ 回到它，进入队列页重置为随机。
+- `ui/screens/PlayerScreen.kt`：队列页也显示控制栏（`AnimatedVisibility(visible = controlsVisible)`）；5s 自动收起、暂停常显；返回分层：控制栏可见 → 收起并回当前曲封面、控制栏隐藏 → 直接回播放页（取消两段式）；封面层 ↓ → 唤出控制栏落随机；封面层 OK = 确认（别的歌切歌并退出 / 当前曲关列表）；队列 tab OK 退出、播放页队列 tab OK 打开；`LaunchedEffect(state.queue.map { it.guid })` 仅顺序变化时重定位。
+- `ui/player/PlayerQueueFlow.kt`：封面行 ↑=Cancel、`testTag("playerCoverRow")`、顺序变化重定位。
+- `ui/AppRoot.kt`：专辑页随机按钮统一（当前曲在专辑内固定第 1 位，否则专辑第一首，其余打乱，`mode=Shuffle`）。
+- `debug/PreviewActivity.kt` 新增 5 个预览状态（`playershuffle` / `playersingle` / `playerqueuebar` / `playerqueuebarhidden` / `playerqueueshuffle`）；新增 `res/drawable-nodpi/player_shuffle.png` / `player_repeat_all.png` / `player_repeat_one.png`（34×34 预烘焙 alpha 蒙版，RGB 纯白、LANCZOS、`dilate=0`；加权覆盖 253.3 / 247.2 / 271.7；`_work/scale_player_icons.py` 已加 3 条）。
+- 测试：新增 `PlayModeQueueTest.kt`（20 例）、`PlayerModesUiTest.kt`（9 例）；`HomeScreenshotTest.kt` 19→24；`PlayerPauseChromeTest.kt` 回调改 `onSelectPlayMode`（仍 4 例）。
+
+**单测**：全量 **226 例 = 224 通过 + 2 跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`，真实 NAS 凭据未配）+ 0 失败 / 0 错误（42 个测试类，基线 192 / 40 类）。`PlayModeQueueTest` 20 例：4 纯函数（`shuffleWithFirst` 保留当前曲第 1 位 / 越界夹取 / 空队列 / 单曲与两首边界）+ 16 Robolectric 控制器（默认 ListLoop + `REPEAT_MODE_ALL` + shuffle off；同模式 no-op；随机重排且当前曲不中断、位置不丢；重复点随机 no-op；切回列表恢复原顺序与位置；随机→单曲恢复顺序并 `REPEAT_MODE_ONE`；`playAt` 后切回按新当前曲回原位置；`playQueue(mode=Shuffle)` / 无 mode 继承当前模式 / 随机下新队列替换 `originalQueue`；空队列忽略；随机 `REPEAT_MODE_OFF` 末首不回头；列表循环回头 / 单曲 ONE；重复 guid 按位置映射恢复；收藏状态同步队列与 `originalQueue` 且不重建 media items）。`PlayerModesUiTest` 9 例：六圆钮几何、默认列表循环与互斥、队列页控制栏 / 翻译渐隐 / 队列 tab 当前页、控制栏隐藏 + ↓ 唤出 + 返回分层、封面行 ←/→ / OK 别的歌、封面行 OK 当前曲、队列 tab 退出、播放中 5s 自动收起并回封面、暂停常显。`HomeScreenshotTest` 24 例（新增 5 个预览）；`PlayerPauseChromeTest` 4 例不变。
+
+**真机验证**（最终包 `_work/apk/fnmusictv-0.1.2-player-play-modes-2026-12-30.apk`，24,489,587 bytes，SHA-256 `939daf19c2ddb9802c37d603bb2f2bab26393c5c4d93f61b2f9ae09b7115acab`，release / 0.1.2 / versionCode 3；已装电视 + AOT `arm: [status=speed]`，设备内 `base.apk` SHA 一致；1920×1080，音量 0；中途同名包 `ca9ebbb9…beb8` 已被最终包取代）：
+
+- **圆钮行 / 几何**：播放页 6 圆钮图标中心 **1335 / 1429 / 1523 / 1617 / 1711 / 1805**、y=797..867；队列页 5 圆钮 **1429 / 1523 / 1617 / 1711 / 1805**（翻译渐隐、无 1334）——`verify/focus-measurements.txt`（`measure_player_modes.py`；图标中心按亮像素列分组，对应 x=1300/1394/1488/1582/1676/1770 的 70px 圆钮）。
+- **默认 / 互斥 / 冷启动**：`08-player-chrome.png` 默认列表循环点亮（31%），随机 / 单曲 8%；`20-26`、`89-91`、`99` 三模式互斥切换；冷启动 `99-set-single.png`（单曲循环）→ force-stop → `101-coldstart-player.png` 回到列表循环。
+- **播放页焦点链**：`20-up-translate.png` 根 ↑→翻译；`21` 右→随机；`23` 列表循环；`25` 单曲循环；`30` 收藏；`31` 增益；`34` 圆钮 ↓→进度条；`35` 进度条 ↑→翻译；`36` ↓→歌词；`37` →队列；`38` 队列 ↑→进度条；`39` 队列 tab。
+- **队列页控制栏 / 焦点**：`40-queue-page.png` 焦点在队列按钮、5 圆钮、翻译渐隐、队列 tab 当前页泡泡、歌词灰；`41` 队列 ↑→随机；`42` 再 ↑ 仍随机（撞墙）；`43` 圆钮 ↓→队列；`44` →列表循环；`45` ↓ 回队列再 ↑ 回上次离开的列表循环；`52` / `56` 队列按钮 ← 不动（歌词不可达）；`43` 圆钮 ↓ 直接回队列（进度条不可达）；`70-queue-playing-controls.png` 播放中控制栏可见（收起前）；暂停常显见 `40-52`。
+- **自动收起**：`71-queue-autohide.png` 播放中 6.5s 无操作后控制栏消失、焦点回当前曲封面；`40-52` 停放期间控制栏一直可见（暂停常显）。
+- **返回分层**：`59-back-hide.png` / `73-queue-back-hide.png` 控制栏可见按返回 → 收起、焦点回当前曲封面；`60-back-exit.png` / `74-queue-back-exit.png` 控制栏隐藏再按返回 → 直接回播放页、焦点回队列按钮（不再两段式）。
+- **封面层**：`61-down-reveal.png` / `72-queue-down-reveal.png` 封面层 ↓ 唤出控制栏、焦点随机；`77b-queue-browse-next.png` 封面层 ←/→ 只移焦点（焦点到 My Love，当前曲仍是少年）；`78b-queue-selected.png` OK 别的歌切歌并退出回播放页；`79b-queue-ok-current.png` OK 当前曲只关列表。
+- **队列 tab / OK**：`53-queue-tab-ok-exit.png`、`57-q-tab-ok-exit.png` 队列页队列 tab OK 退出回播放页；`58-reenter-queue.png` 播放页队列 tab OK 重新打开。
+- **随机重排 / 恢复**：`40`（原顺序下一首 My Love）→ `49`（随机：下一首 Prologue）→ `50`；`51` 切单曲循环恢复 My Love；`90`（专辑随机）→ `91`（列表循环恢复 My Boy… 第 2 位）；队列页即时显示新顺序。
+- **专辑页随机按钮**：`84-album.png`（Taylor Swift 专辑）→ `86-album-after-shuffle.png` → `89` / `90`（队列 Fortnight 第 1 位、随机亮）→ `91` 列表循环恢复原顺序。
+- **44.61 回归**：最终包 `104-final-paused.png` 暂停 **11/11**、`105-final-playing.png` 播放 **8/8**（`_work/player-paused-icon-2026-12-30/verify/measure_player_pause.py`）。
+- **图标**：`compare-icons-8x.png`（3 个新模式图标与增益 / 翻译同列 8× 对照）；6 圆钮 1× 截图清晰。
+- **离线截图**：`offline-player-listloop.png`、`offline-player-shuffle.png`、`offline-player-single.png`、`offline-queue-controls.png`、`offline-queue-hidden.png`、`offline-queue-shuffle.png`。
+- **录屏**：`player-play-modes-demo-2026-12-30-30fps.mp4`（47.93s / 1080p30 / 2,180,942 B，最终包录制）、`player-play-modes-demo-controlbar-zoom-2026-12-30-30fps.mp4`（1360×600 / 47.93s / 661,506 B）、`player-play-modes-demo-contact-sheet.png`、`player-play-modes-demo-keys.txt`、`player-play-modes-demo-device.sh`。
+
+**已知 / 未单独复测（如实）**：
+
+1. 随机的「末首播完停止」与单曲循环「播完重播」由 ExoPlayer `repeatMode = OFF / ONE` 保证，`PlayModeQueueTest` 已断言 `repeatMode`；真机未等整首歌播完复测。
+2. 队列页暂停时按返回仍收起控制栏（按确认口径「返回 = 收起控制栏」；暂停只保证不自动收起）；播放页暂停按返回仍是旧行为（直接退出播放页）。
+3. 专辑页随机按钮沿用 `playQueue` 语义：当前曲在专辑内时从 `00:00` 重播当前曲（不续播原进度）；不自动打开播放页（旧行为保留）。
+4. Robolectric 下 `clickable`-only 节点无法持有焦点（已知环境限制），焦点链以真机遥控器验收为准；离线单测只覆盖语义 / 几何 / 返回分层 / 自动收起。
+5. 队列卡片 / 标签与圆钮行位置遮挡按用户确认不处理（保持现有位置）。
+6. 不补简介、不做 ∞ 和 "…"、不持久化模式。
+7. 中途电视弹过一次小爱语音悬浮层（`客厅俩灯…`，一次快速连按期间），按返回关闭后回到应用；该期间 65-67 三张截图作废、未作验收证据，此后证据均为最终包重新采集（见 `device-verify-2026-12-30.md` §3）。
+
+**证据 / 产物**（`_work/player-play-modes-2026-12-30/verify/`）：`device-verify-2026-12-30.md`（验收矩阵 / 方法 / 已知边界 / 收尾）、`focus-measurements.txt`、`measure_player_modes.py`、`wrap-up.txt`；截图 `01`～`105`（关键：`08-player-chrome.png`、`20-up-translate.png`、`40-queue-page.png`、`59-back-hide.png`、`60-back-exit.png`、`71-queue-autohide.png`、`73-queue-back-hide.png`、`74-queue-back-exit.png`、`77b-queue-browse-next.png`、`78b-queue-selected.png`、`79b-queue-ok-current.png`、`90-queue-album-shuffle.png`、`91-queue-album-listloop.png`、`99-set-single.png`、`101-coldstart-player.png`、`104-final-paused.png`、`105-final-playing.png`）；`montage-modes-focus.png`、`montage-focus-2.png`、`crop-*.png`；`compare-icons-8x.png`；离屏 `offline-*.png` 6 张；录屏与 `demo-frames/`。
+
+**未改**：播放 / 暂停逻辑、歌词 / 翻译 / 收藏 / 增益既有行为、进度条 / 时间 / 暂停图标 / 拇指 / 已播放条几何（44.61）、队列卡片与标签几何、其他页面；不补简介、不做 ∞ / "…"、不持久化播放模式；正式包仍 `0.1.2 / ui80`，**未 push、未发版**。
+**电视状态**：收尾返回主页「主页」默认顶部、`STREAM_MUSIC=0`、`stay_on_while_plugged_in=0`、关屏 Asleep；设备内 `base.apk` SHA 与 `939daf19…acab` 一致、AOT `arm: [status=speed]`。
+
+---
+
 ## 45. 未解决 / 已知偏差
 
 ### 45.1 ISSUE-01 已修复
@@ -2854,7 +2905,7 @@ adb -s 192.168.6.182:5555 shell "pidof com.miui.hybrid.tv; dumpsys window window
 - 首页横向行（阶段十一）改为「视口内不动、越界按最小位移一次露一张完整卡」后，大卡行 1→2→3→4 不整体滚动、4→5 一次露完整第 5 卡；下方三行同策略，向左回移正常；
 - 顶栏（阶段十二）改为单一焦点滑块后，导航聚焦时只有**一处**白色滑块（宽度随文字 123 / 148 / 148 / 173 / 112 / 115）、换项为 240ms 平移且抓到中间帧；焦点离开导航栏时没有任何暗色胶囊，当前页只用白色文字 / 白色图标；顶部搜索 / 设置处的高亮压边问题消失；
 - 资料库（阶段十五）按 ← 改回「该节那一项」后，艺人 / 歌曲 / 最近添加 / 专辑四节逐一验证：内容 ← 回所属左栏项、返回键按「内容 → 左栏 → 顶栏 → 首页」逐层退、卡片菜单打开时返回只关菜单；修复前「艺人 ← 落歌曲」「菜单打开后返回无反应」两个问题均消失；
-- 播放页封面流（阶段三十二，E06）：列表里翻歌后「第一下回当前曲、第二下退出」、**OK 一次退出**、退场不提前露封面，真机按键走通（GA-01～GA-09）；
+- 播放页封面流（阶段三十二，E06）：列表里翻歌后「第一下回当前曲、第二下退出」、**OK 一次退出**、退场不提前露封面，真机按键走通（GA-01～GA-09）；**2026-12-30 / 44.62 已取消两段式**：队列页返回分层（控制栏可见 → 收起并回当前曲封面；控制栏隐藏 → 直接回播放页），见 44.62；
 - 专辑页曲目行（阶段三十三）：按参考图校正字号/字体与胶囊几何，离屏实测序号/标题/时长/「…」位置与参考图一致；真机已静默安装 + AOT（**旧 p2 版式已于阶段四十三被 Xbox 版式取代**）。
 - 顶栏字重（44.29，ui47）：加粗只跟随白色气泡，气泡移走 / 焦点进内容即恢复默认 500；当前页白字不再加粗；字重与中文补粗描边随滑块 240ms 同步过渡（真机截图 + 录屏抽帧 + 墨迹像素统计验证，单测 104 例）。
 - 顶栏颜色 / 图标跟随（44.30，ui48）：气泡外（含当前页）一律默认暗灰，气泡内黑字 + 加粗 + 0.4px 描边，图标同样只跟气泡；焦点进内容、气泡淡出后全栏灰；真机截图验证「主页」当前页灰度 max 255 → 154（`#9A9A9C`）；单测 104 例。
@@ -2895,4 +2946,5 @@ adb -s 192.168.6.182:5555 shell "pidof com.miui.hybrid.tv; dumpsys window window
 - 代表专辑默认路径左移修复（44.60，`9ee4158`，2026-12-29 晚）：默认顶部连续 ↓×4 到专辑行第一张时代表专辑第一张不再左移；根因是 `focusAlbumCard()` 无条件 `revealFeaturedCard(topAlbums.lastIndex)`（44.58 为对齐参考图 9 加入）；用户确认参考图 9 有误、09 应左对齐，采用 Option A 删除该调用：默认 ↓×4 与 1→9 的 8→9 均左对齐（左卡 80..1240、右卡可见 1280..1920）、6→↓ 保持右对齐（−520..640 / 680..1840）；04 左 / 07 右、44.59 返回路径、专辑详情返回不变。`measure.py` 09 默认期望 left，并新增 `--expect-09-align right` 供参考图 / 旧帧自洽验证；新 `measure.txt` 109/109 + 20/20，参考 right 与旧帧 right 复测各 109/109 + 20/20；全量单测 **190=188+2**；新包 `fnmusictv-0.1.2-artist-featured-shift-fix-2026-12-29.apk`（`e0842eba…f893`）；新录屏 `artist-page-down-up-fix-2026-12-29-30fps.mp4`（12.80s）；交接 `.dsh-handoff/handoff-session-artist-featured-shift-fix-2026-12-29.md`。未改：顶部右侧圆钮 7px、未聚焦圆 66、音乐视频行、NAS `David Tao` 标签。
 - 播放页暂停态整改（44.61，`3e1de65`，2026-12-30）：用户对比参考图确认 5 项；时间补零（`00:52` / `-02:44`）；暂停图标 28×28、距已播放时间 16px、仅暂停显示、纯显示（白色 tint + 0.92 alpha、不可聚焦 / 点击、`testTag("playerPausedBadge")`）；拇指 3×16；已播放条左圆右直贴拇指；`TIME_ALPHA` 0.72→0.92（已播放 / 剩余 / 图标统一，用户选 A）。`PlayerMathTest` 9、`PlayerPauseChromeTest` 4（新增 `pausedBadgeShowsOnlyWhilePaused` / `timeLabelsAreZeroPadded`）；全量单测 **192 例 = 190 通过 + 2 跳过**（0 失败 / 0 错误）；真机 0:52 实测：拇指宽 3 / 高 16（y=896..911）、已播放条右端逐行 gap=0、图标 x=559..585 / y=922..949（27×28 抗锯齿 bbox）、距时间右缘 17px（布局 16px）、时间中心 x=507.0、峰值 241.1 / 剩余 241.1 / 图标 240.1，脚本暂停 11/11 + 播放 8/8；新包 `_work/apk/fnmusictv-0.1.2-player-paused-badge-2026-12-30.apk`（`2053264a…a6174`，24,493,515 bytes）；证据 `_work/player-paused-icon-2026-12-30/verify/`；交接 `.dsh-handoff/handoff-session-player-paused-badge-2026-12-30.md`。已知边界：接近结尾（约 03:35）时间与图标夹到轨道右端、与剩余时间重叠，属既有夹取行为，未修。
 - 44.61 补充 · 暂停图标预烘焙（`180e718`，2026-12-30）：用户看对比图指出新包暂停图标发糊；`player_pause_badge.png` 由 352×352 源图直拷 / 运行时缩放改为 **28×28 预烘焙 alpha 蒙版**（RGB 纯白 + alpha、889 bytes；源 alpha `MaxFilter(5)` 外扩 2px 补偿线宽后 LANCZOS 降采样；1:1 绘制，运行时仅 `ColorFilter.tint` + `.alpha(0.92)`）；真机 10:18–10:26 复测 `44-paused-0052-bake2.png` 图标 bbox 28×28（x=559..586 / y=922..949）、中心 (573.0, 936.0)、距时间右缘 17px（布局 16px）、峰值 240.1；拇指 x=506..508（宽 3）/ y=896..911（高 16）；已播放条右端 x=505 逐行 gap=0；时间中心 x=507.0（+0.04px）；脚本暂停 11/11；`43-paused-early-bake2.png` 28×28 / 11/11；覆盖率参考 ≈293 / 本轮 ≈278 / 直 LANCZOS ≈238 / 旧运行时 ≈252；对比图 `compare-icon-bake-8x.png`、`compare-control-bar-bake.png`；资源变更后重跑全量单测 **192 例 = 190 通过 + 2 跳过**（0 失败 / 0 错误）；新包 `_work/apk/fnmusictv-0.1.2-paused-badge-icon-2026-12-30.apk`（`6928f509…7507`，24,485,323 bytes，含 `3e1de65` + `180e718`）；上一测试包 `_work/apk/fnmusictv-0.1.2-player-paused-badge-2026-12-30.apk`（`2053264a…a6174`）已被取代；证据 `_work/player-paused-icon-2026-12-30/verify/`。
-- 当前状态汇总（2026-12-30 上午）：正式包 0.1.2 / ui80（`e3bd0ba8…f41926`）未发新版；最新测试包 `_work/apk/fnmusictv-0.1.2-paused-badge-icon-2026-12-30.apk`（`6928f509…7507`）含 `180e718` 暂停图标预烘焙（44.61 补充）+ `3e1de65` 播放页暂停态整改（44.61）+ `9ee4158` 默认 ↓ 到专辑行第一张保持左对齐 + `f4c75a1` 返回路径修复 + `426f43d` 代表专辑聚焦放大 + `de5169b` 歌手页 1→9 收口 + `bb4ded2` 显示名映射 + `2e9821d` 背景过渡 + 2026-12-29 提交的 vsync/队列/歌词；上一测试包为 `_work/apk/fnmusictv-0.1.2-player-paused-badge-2026-12-30.apk`（`2053264a…a6174`，44.61 首轮）；全量单测 **192 例 = 190 通过 + 2 跳过**；QA 记录到 44.61（含图标预烘焙补充）；**未 push、未发新版**（既有正式版 0.1.2 / ui80 不变）。
+- 播放页 / 队列页播放模式整改 + 队列页底部控制栏（44.62，`ffcb595`，2026-12-30）：三模式互斥（`PlayMode { ListLoop, SingleLoop, Shuffle }`，默认列表循环、每次冷启动重置、不持久化）；播放页 6 圆钮（翻译 / 随机 / 列表循环 / 单曲循环 / 收藏 / 增益，x=1300/1394/1488/1582/1676/1770、y=797..867）；队列页同一套控制栏（翻译渐隐、5 圆钮 @1394..1770、队列 tab 当前页泡泡、歌词灰且不可聚焦、进度条不可聚焦），播放中 5s 自动收起（焦点回当前曲封面）、暂停常显；队列页焦点链（进入队列按钮；↑→随机；圆钮↓→队列；队列↑→上次离开的圆钮；再↑撞墙）；返回分层（控制栏可见→收起；隐藏→直接回播放页，取消两段式）；封面层 ←/→ 只移焦点、OK 确认、↓ 唤出控制栏（焦点随机）、↑ 无动作；随机 = 当前曲固定第 1 位 + 其余打乱（`moveMediaItems` 原地重排、不中断），切回恢复 `originalQueue` 原顺序；专辑页随机按钮统一；不补简介、不做 ∞ / "…"。`PlayModeQueueTest` 20 + `PlayerModesUiTest` 9 + `HomeScreenshotTest` 24；全量单测 **226 = 224 + 2 跳过**；新包 `_work/apk/fnmusictv-0.1.2-player-play-modes-2026-12-30.apk`（`939daf19…acab`，24,489,587 bytes，已装电视 + AOT speed、设备内 base.apk SHA 一致）；真机证据 `_work/player-play-modes-2026-12-30/verify/`（`device-verify-2026-12-30.md`、`focus-measurements.txt`、47.93s 演示录屏）；已知边界：随机末首停止 / 单曲循环播完重播仅由 `repeatMode` 断言（未等整首播完复测）、队列页暂停按返回仍收起控制栏、专辑页随机当前曲从 00:00 重播、Robolectric 焦点限制、队列标签与圆钮行遮挡不处理；见 qa-device 44.62 / design-spec v33。
+- 当前状态汇总（2026-12-30 晚）：正式包 0.1.2 / ui80（`e3bd0ba8…f41926`）未发新版；最新测试包 `_work/apk/fnmusictv-0.1.2-player-play-modes-2026-12-30.apk`（`939daf19…acab`，24,489,587 bytes）含 `ffcb595` 播放页 / 队列页播放模式 + 队列页底部控制栏（44.62）+ `180e718` 暂停图标预烘焙（44.61 补充）+ `3e1de65` 播放页暂停态整改（44.61）+ `9ee4158` 默认 ↓ 到专辑行第一张保持左对齐 + `f4c75a1` 返回路径修复 + `426f43d` 代表专辑聚焦放大 + `de5169b` 歌手页 1→9 收口 + `bb4ded2` 显示名映射 + `2e9821d` 背景过渡 + 2026-12-29 提交的 vsync/队列/歌词；上一测试包为 `_work/apk/fnmusictv-0.1.2-paused-badge-icon-2026-12-30.apk`（`6928f509…7507`，含 `3e1de65` + `180e718`）；全量单测 **226 例 = 224 通过 + 2 跳过**（42 个测试类，0 失败 / 0 错误）；QA 记录到 44.62；**未 push、未发新版**（既有正式版 0.1.2 / ui80 不变）。

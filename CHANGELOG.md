@@ -1,5 +1,30 @@
 # 变更记录
 
+## [未发布] — 2026-12-30 · 播放页 / 队列页播放模式 + 队列页底部控制栏（随机 / 列表循环 / 单曲循环，`ffcb595`，44.62）
+
+- **需求 / 口径**：见 `.dsh-handoff/impl-player-playback-modes-queue-bar-2026-12-30.md` §1（2026-12-30 17:2x 与用户逐条确认）：播放模式三选一互斥（随机播放 / 列表循环 / 单曲循环），始终亮一个、默认列表循环、每次冷启动重置、不持久化；播放页圆钮行 6 个（翻译 / 随机播放 / 列表循环 / 单曲循环 / 收藏 / 音频增益）；队列页保留同一套底部控制栏（翻译渐隐、5 圆钮），播放中 5s 自动收起、暂停常显；队列页焦点只在控制栏（初始队列按钮；↑→随机；圆钮↓→队列按钮；歌词灰且不可聚焦、进度条不可聚焦）；封面层 ←/→ 只移焦点、OK 确认、↓ 唤出控制栏（焦点随机）、返回直接回播放页；随机 = 当前曲固定第 1 位 + 其余打乱、切回恢复原顺序、随机末首播完停止；点已亮模式无反应；专辑页随机按钮统一；不补简介、不做 ∞ 与 "…"。
+- **修法**（提交 `ffcb595`，13 文件 +1592/−210）：
+  - `PlayerController.kt`：新增 `PlayMode { ListLoop, SingleLoop, Shuffle }`（默认 ListLoop）；`setPlayMode` 同模式 no-op；随机用 `moveMediaItems` 原地重排 `[当前曲] + 其余打乱`（不中断、位置不变）、`repeatMode=OFF`；切回列表 / 单曲恢复 `originalQueue` 原顺序、当前曲回原位置；`playQueue(..., mode=)`；删除 `repeatMode` / `shuffle` / `toggleShuffle` / `cycleRepeat` / `RepeatMode`。
+  - `PlayerChrome.kt` / `PlayerScreen.kt`：6 圆钮（1300/1394/1488/1582/1676/1770、y=797..867、70px、间距 24；点亮 31% 白圆底、未点亮 8%）；队列页控制栏（翻译渐隐 220ms、5 圆钮、队列 tab 当前页 31% 泡泡、歌词 tab 灰且不可聚焦、进度条不可聚焦）；5s 自动收起 / 暂停常显（队列页同）；返回分层（控制栏可见→收起、隐藏→直接回播放页，取消两段式）；封面层 ↓ 唤出控制栏（焦点随机）；OK 别的歌切歌并退出 / 当前曲关列表；队列 tab OK 退出、播放页队列 tab OK 打开；`lastCircle` 记住上次离开的圆钮；`LaunchedEffect(state.queue.map { it.guid })` 仅顺序变化时重定位。
+  - `PlayerQueueFlow.kt`：封面行 ↑=Cancel、`testTag("playerCoverRow")`、顺序变化重定位。
+  - `AppRoot.kt`：专辑页随机按钮统一（当前曲在专辑内固定第 1 位、否则专辑第一首，其余打乱并 `mode=Shuffle`）。
+  - 图标：新增 `player_shuffle.png` / `player_repeat_all.png` / `player_repeat_one.png`（34×34 预烘焙 alpha 蒙版，RGB 纯白、LANCZOS、`dilate=0`；加权覆盖 253.3 / 247.2 / 271.7；`_work/scale_player_icons.py` 已加 3 条）。
+  - 预览 / 测试：`PreviewActivity.kt` 新增 5 个预览；`PlayModeQueueTest` 20 例、`PlayerModesUiTest` 9 例；`HomeScreenshotTest` 19→24；`PlayerPauseChromeTest` 4 例不变（回调改 `onSelectPlayMode`）。
+- **单测**：全量 **226 例 = 224 通过 + 2 跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`，真实 NAS 凭据未配）+ 0 失败 / 0 错误（42 个测试类，基线 192 / 40 类）。
+- **真机验证**（2026-12-30，最终包 `_work/apk/fnmusictv-0.1.2-player-play-modes-2026-12-30.apk`；已装电视 + AOT `arm: [status=speed]`、设备内 `base.apk` SHA 一致；1920×1080，音量 0）：
+  - 播放页 6 圆钮图标中心 1335/1429/1523/1617/1711/1805、y=797..867；队列页 5 圆钮 1429/1523/1617/1711/1805（翻译渐隐）——`focus-measurements.txt`。
+  - 默认列表循环（`08` / `64` / `96` / `101`）；三模式互斥（`20-26`、`89-91`、`99`）；冷启动 `99` 设单曲循环 → force-stop → `101` 列表循环。
+  - 队列页 5 圆钮、队列 tab 当前页、歌词灰（`40` / `70`）；焦点链（`41-45`、`52`、`56`）：队列↑→随机、再↑撞墙、圆钮↓→队列、队列↑→上次离开的圆钮、左端撞墙、歌词不可达。
+  - 返回分层（`59` / `73` 收起→回当前曲封面；`60` / `74` 再按退出→回播放页）；封面层 ↓ 唤出（`61` / `72`）；队列 tab OK 退出（`53` / `57`）、播放页队列 tab OK 打开（`58`）。
+  - 自动收起 5s（`71`）+ 暂停常显（`40-52` 期间一直可见）；封面层 ←/→ 只移焦点不切歌（`77b`）、OK 别的歌切歌并退出（`78b`）、OK 当前曲只关列表（`79b`）。
+  - 随机重排队列页立即显示、切回恢复原顺序（`49`→`51`、`90`→`91`）；专辑页随机按钮（`85-91`）。
+  - 44.61 回归：最终包暂停 11/11（`104-final-paused.png`）、播放 8/8（`105-final-playing.png`）。
+  - 录屏 `player-play-modes-demo-2026-12-30-30fps.mp4`（47.93s / 1080p30 / 2,180,942 B）、`player-play-modes-demo-controlbar-zoom-2026-12-30-30fps.mp4`（1360×600 / 47.93s / 661,506 B）、`player-play-modes-demo-contact-sheet.png`；离线 `offline-player-*.png` / `offline-queue-*.png` 6 张。
+- **产物**：APK `_work/apk/fnmusictv-0.1.2-player-play-modes-2026-12-30.apk`（24,489,587 bytes，SHA-256 `939daf19c2ddb9802c37d603bb2f2bab26393c5c4d93f61b2f9ae09b7115acab`，release / 0.1.2 / versionCode 3；含 `ffcb595` + 既有全部已提交改动；已装电视 + AOT `arm: [status=speed]`，设备内 `base.apk` SHA 一致；电视已收尾（回主页默认顶部、音量 0、`stay_on_while_plugged_in=0`、关屏 Asleep））；中途同名包 `ca9ebbb9…beb8` 已被最终包取代；上一测试包 `fnmusictv-0.1.2-paused-badge-icon-2026-12-30.apk`（`6928f509…7507`）已被取代；正式包仍 0.1.2 / ui80。
+- **已知 / 未单独复测**：① 随机的末首播完停止 / 单曲循环播完重播由 `repeatMode = OFF / ONE` 保证、单测断言，真机未等整首播完复测；② 队列页暂停时按返回仍收起控制栏（暂停只保证不自动收起）、播放页暂停按返回仍直接退出；③ 专辑页随机按钮沿用 `playQueue` 语义，当前曲在专辑内从 `00:00` 重播、不续播原进度；④ Robolectric 下 clickable-only 节点无法持有焦点，焦点链以真机为准；⑤ 队列卡片 / 标签与圆钮行遮挡不处理；⑥ 不补简介、不做 ∞ 和 "…"、不持久化模式。
+- **证据**：`_work/player-play-modes-2026-12-30/verify/`（`device-verify-2026-12-30.md`、`focus-measurements.txt`、`measure_player_modes.py`、关键截图 `08/20/40/49/59/60/61/70/71/72/73/74/77b/78b/79b/90/91/99/101/104/105`、`compare-icons-8x.png`、`montage-*.png`、录屏与 `offline-*.png` 6 张）。
+- **状态**：本地提交 `ffcb595`（上一条文档提交 `9ff1a35`），**未 push、未发版**；正式包仍 0.1.2 / ui80；qa-device 44.62、design-spec v33 / §8、交接 `handoff-session-player-play-modes-2026-12-30.md`。
+
 ## [未发布] — 2026-12-30 · 暂停图标预烘焙（消除运行时缩放发糊，`180e718`，44.61 补充）
 
 - **问题**：用户看对比图指出新包暂停图标发糊——`player_pause_badge.png` 原为 352×352 源图直拷，运行时缩放到 28dp，边缘发糊 / 硬锯齿。
