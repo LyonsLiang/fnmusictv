@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import cn.fnnas.fnmusictv.data.LyricLine
-import cn.fnnas.fnmusictv.player.RepeatMode
+import cn.fnnas.fnmusictv.player.PlayMode
 import cn.fnnas.fnmusictv.ui.components.NavTarget
 import cn.fnnas.fnmusictv.ui.screens.AlbumScreen
 import cn.fnnas.fnmusictv.ui.screens.ArtistScreen
@@ -80,8 +80,7 @@ class PreviewActivity : ComponentActivity() {
                             positionMs = { 98_000L },
                             durationMs = 245_000,
                             isPlaying = true,
-                            shuffle = false,
-                            repeatMode = RepeatMode.Off,
+                            playMode = PlayMode.ListLoop,
                         ),
                         callbacks = PlayerCallbacks(
                             onToggle = {},
@@ -89,8 +88,7 @@ class PreviewActivity : ComponentActivity() {
                             onPrevious = {},
                             onSeekBy = {},
                             onSeekTo = {},
-                            onToggleShuffle = {},
-                            onCycleRepeat = {},
+                            onSelectPlayMode = {},
                             onToggleFavorite = {},
                             onSelectQueueIndex = {},
                         ),
@@ -105,8 +103,7 @@ class PreviewActivity : ComponentActivity() {
                             positionMs = { 3_000L },
                             durationMs = 228_000,
                             isPlaying = true,
-                            shuffle = false,
-                            repeatMode = RepeatMode.Off,
+                            playMode = PlayMode.ListLoop,
                         ),
                         callbacks = PlayerCallbacks(
                             onToggle = {},
@@ -114,8 +111,7 @@ class PreviewActivity : ComponentActivity() {
                             onPrevious = {},
                             onSeekBy = {},
                             onSeekTo = {},
-                            onToggleShuffle = {},
-                            onCycleRepeat = {},
+                            onSelectPlayMode = {},
                             onToggleFavorite = {},
                             onSelectQueueIndex = {},
                         ),
@@ -130,8 +126,7 @@ class PreviewActivity : ComponentActivity() {
                             positionMs = { 98_000L },
                             durationMs = 245_000,
                             isPlaying = false,
-                            shuffle = true,
-                            repeatMode = RepeatMode.All,
+                            playMode = PlayMode.ListLoop,
                             gainLevel = 6,
                         ),
                         callbacks = PlayerCallbacks(
@@ -140,8 +135,7 @@ class PreviewActivity : ComponentActivity() {
                             onPrevious = {},
                             onSeekBy = {},
                             onSeekTo = {},
-                            onToggleShuffle = {},
-                            onCycleRepeat = {},
+                            onSelectPlayMode = {},
                             onToggleFavorite = {},
                             onSelectQueueIndex = {},
                         ),
@@ -158,8 +152,7 @@ class PreviewActivity : ComponentActivity() {
                             positionMs = { 98_000L },
                             durationMs = 245_000,
                             isPlaying = false,
-                            shuffle = true,
-                            repeatMode = RepeatMode.All,
+                            playMode = PlayMode.ListLoop,
                             gainLevel = 0,
                         ),
                         callbacks = PlayerCallbacks(
@@ -168,8 +161,7 @@ class PreviewActivity : ComponentActivity() {
                             onPrevious = {},
                             onSeekBy = {},
                             onSeekTo = {},
-                            onToggleShuffle = {},
-                            onCycleRepeat = {},
+                            onSelectPlayMode = {},
                             onToggleFavorite = {},
                             onSelectQueueIndex = {},
                         ),
@@ -186,8 +178,7 @@ class PreviewActivity : ComponentActivity() {
                             positionMs = { 98_000L },
                             durationMs = 245_000,
                             isPlaying = false,
-                            shuffle = true,
-                            repeatMode = RepeatMode.All,
+                            playMode = PlayMode.ListLoop,
                             gainLevel = 7,
                         ),
                         callbacks = PlayerCallbacks(
@@ -196,8 +187,7 @@ class PreviewActivity : ComponentActivity() {
                             onPrevious = {},
                             onSeekBy = {},
                             onSeekTo = {},
-                            onToggleShuffle = {},
-                            onCycleRepeat = {},
+                            onSelectPlayMode = {},
                             onToggleFavorite = {},
                             onSelectQueueIndex = {},
                         ),
@@ -214,8 +204,7 @@ class PreviewActivity : ComponentActivity() {
                             positionMs = { 98_000L },
                             durationMs = 245_000,
                             isPlaying = false,
-                            shuffle = true,
-                            repeatMode = RepeatMode.All,
+                            playMode = PlayMode.ListLoop,
                             gainLevel = 20,
                         ),
                         callbacks = PlayerCallbacks(
@@ -224,8 +213,7 @@ class PreviewActivity : ComponentActivity() {
                             onPrevious = {},
                             onSeekBy = {},
                             onSeekTo = {},
-                            onToggleShuffle = {},
-                            onCycleRepeat = {},
+                            onSelectPlayMode = {},
                             onToggleFavorite = {},
                             onSelectQueueIndex = {},
                         ),
@@ -243,8 +231,7 @@ class PreviewActivity : ComponentActivity() {
                             positionMs = { 98_000L },
                             durationMs = 245_000,
                             isPlaying = false,
-                            shuffle = false,
-                            repeatMode = RepeatMode.Off,
+                            playMode = PlayMode.ListLoop,
                             showLyrics = false,
                         ),
                         callbacks = PlayerCallbacks(
@@ -253,8 +240,7 @@ class PreviewActivity : ComponentActivity() {
                             onPrevious = {},
                             onSeekBy = {},
                             onSeekTo = {},
-                            onToggleShuffle = {},
-                            onCycleRepeat = {},
+                            onSelectPlayMode = {},
                             onToggleFavorite = {},
                             onSelectQueueIndex = {},
                         ),
@@ -289,6 +275,140 @@ class PreviewActivity : ComponentActivity() {
                                 onBack = {},
                             )
                         }
+                    }
+
+                    // 2026-12-30：播放模式圆钮（随机 / 列表循环 / 单曲循环）。
+                    "playershuffle" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = MockData.tracks.first(),
+                            lyrics = MockData.lyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 1,
+                            positionMs = { 98_000L },
+                            durationMs = 245_000,
+                            isPlaying = false,
+                            playMode = PlayMode.Shuffle,
+                        ),
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onSelectPlayMode = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                    )
+
+                    "playersingle" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = MockData.tracks.first(),
+                            lyrics = MockData.lyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 1,
+                            positionMs = { 98_000L },
+                            durationMs = 245_000,
+                            isPlaying = false,
+                            playMode = PlayMode.SingleLoop,
+                        ),
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onSelectPlayMode = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                    )
+
+                    // 队列页（控制栏显示，焦点在队列按钮；翻译渐隐）。
+                    "playerqueuebar" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = MockData.tracks.getOrNull(2),
+                            lyrics = MockData.lyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 2,
+                            queueTitle = "为你精选",
+                            positionMs = { 98_000L },
+                            durationMs = 245_000,
+                            isPlaying = true,
+                            playMode = PlayMode.ListLoop,
+                        ),
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onSelectPlayMode = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                        queueInitiallyVisible = true,
+                    )
+
+                    // 队列页（控制栏隐藏，焦点在当前曲封面）。
+                    "playerqueuebarhidden" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = MockData.tracks.getOrNull(2),
+                            lyrics = MockData.lyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 2,
+                            queueTitle = "为你精选",
+                            positionMs = { 98_000L },
+                            durationMs = 245_000,
+                            isPlaying = true,
+                            playMode = PlayMode.ListLoop,
+                        ),
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onSelectPlayMode = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                        chromeInitiallyVisible = false,
+                        queueInitiallyVisible = true,
+                    )
+
+                    // 队列页（随机播放：当前曲固定第 1 位 + 其余打乱后的顺序）。
+                    "playerqueueshuffle" -> {
+                        val queue = if (MockData.tracks.size > 1) {
+                            listOf(MockData.tracks[2]) +
+                                MockData.tracks.filterIndexed { i, _ -> i != 2 }.reversed()
+                        } else {
+                            MockData.tracks
+                        }
+                        PlayerScreen(
+                            state = PlayerUiState(
+                                track = queue.firstOrNull(),
+                                lyrics = MockData.lyrics,
+                                queue = queue,
+                                queueIndex = 0,
+                                queueTitle = "为你精选",
+                                positionMs = { 98_000L },
+                                durationMs = 245_000,
+                                isPlaying = true,
+                                playMode = PlayMode.Shuffle,
+                            ),
+                            callbacks = PlayerCallbacks(
+                                onToggle = {},
+                                onNext = {},
+                                onPrevious = {},
+                                onSeekBy = {},
+                                onSeekTo = {},
+                                onSelectPlayMode = {},
+                                onToggleFavorite = {},
+                                onSelectQueueIndex = {},
+                            ),
+                            queueInitiallyVisible = true,
+                        )
                     }
 
                     "login" -> cn.fnnas.fnmusictv.ui.screens.LoginScreen(

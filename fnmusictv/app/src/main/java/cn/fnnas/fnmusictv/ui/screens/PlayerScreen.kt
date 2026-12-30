@@ -60,7 +60,7 @@ import cn.fnnas.fnmusictv.data.Cover
 import cn.fnnas.fnmusictv.data.FnHttp
 import cn.fnnas.fnmusictv.data.LyricLine
 import cn.fnnas.fnmusictv.data.Track
-import cn.fnnas.fnmusictv.player.RepeatMode
+import cn.fnnas.fnmusictv.player.PlayMode
 import cn.fnnas.fnmusictv.ui.components.StretchedText
 import cn.fnnas.fnmusictv.ui.player.PlayerArtworkPlaceholder
 import cn.fnnas.fnmusictv.ui.player.PlayerBackdrop
@@ -90,8 +90,8 @@ data class PlayerUiState(
     val positionMs: () -> Long = { 0L },
     val durationMs: Long = 0L,
     val isPlaying: Boolean = false,
-    val shuffle: Boolean = false,
-    val repeatMode: RepeatMode = RepeatMode.Off,
+    /** 播放模式：随机播放 / 列表循环（默认）/ 单曲循环，三者互斥。 */
+    val playMode: PlayMode = PlayMode.ListLoop,
     /** 软件音频增益级别（0 = 关闭，1 级 = 1 dB）。 */
     val gainLevel: Int = 0,
     /** 是否显示译文（来自全局设置；切换只影响歌词渲染）。 */
@@ -107,8 +107,7 @@ data class PlayerCallbacks(
     val onPrevious: () -> Unit,
     val onSeekBy: (Long) -> Unit,
     val onSeekTo: (Long) -> Unit,
-    val onToggleShuffle: () -> Unit,
-    val onCycleRepeat: () -> Unit,
+    val onSelectPlayMode: (PlayMode) -> Unit,
     val onToggleFavorite: () -> Unit,
     val onSelectQueueIndex: (Int) -> Unit,
     val onMore: () -> Unit = {},
@@ -148,6 +147,8 @@ fun PlayerScreen(
     chromeInitiallyVisible: Boolean = true,
     /** 仅预览/截图用：音频增益胶囊初始是否展开。正常进入播放页时为收起。 */
     gainInitiallyExpanded: Boolean = false,
+    /** 仅预览/截图用：是否直接以「队列页（封面流）」状态打开。正常进入时为 false。 */
+    queueInitiallyVisible: Boolean = false,
 ) {
     // 用户指定：播放页的英文（纯拉丁）用 SF Pro 700，其余页面 500。
     androidx.compose.runtime.CompositionLocalProvider(
@@ -158,6 +159,7 @@ fun PlayerScreen(
             callbacks = callbacks,
             chromeInitiallyVisible = chromeInitiallyVisible,
             gainInitiallyExpanded = gainInitiallyExpanded,
+            queueInitiallyVisible = queueInitiallyVisible,
         )
     }
 }
@@ -168,6 +170,7 @@ private fun PlayerScreenContent(
     callbacks: PlayerCallbacks,
     chromeInitiallyVisible: Boolean = true,
     gainInitiallyExpanded: Boolean = false,
+    queueInitiallyVisible: Boolean = false,
 ) {
     val track = state.track
     val coverUrl = FnHttp.coverUrl(track?.coverId, 1000)
@@ -180,8 +183,10 @@ private fun PlayerScreenContent(
     )
 
     var controlsVisible by remember { mutableStateOf(chromeInitiallyVisible) }
-    var coverFlowVisible by remember { mutableStateOf(false) }
+    var coverFlowVisible by remember { mutableStateOf(queueInitiallyVisible) }
     var browseIndex by remember { mutableIntStateOf(state.queueIndex.coerceAtLeast(0)) }
+    // 队列页里「显示控制栏后焦点落哪」：进入队列页落队列按钮，封面层按 ↓ 唤出落随机播放。
+    var revealToShuffle by remember { mutableStateOf(false) }
     // 竖向增益胶囊是否展开；展开时胶囊在控制栏内，焦点始终留在增益控件上。
     var gainExpanded by remember { mutableStateOf(gainInitiallyExpanded) }
     // 展开前的档位；5 秒自动收回时回退到这里（取消本次调整），OK / 返回则提交当前档位。
@@ -195,7 +200,8 @@ private fun PlayerScreenContent(
     var consumeCenterKeyUp by remember { mutableStateOf(false) }
     var consumeBackKeyUp by remember { mutableStateOf(false) }
     var interactionEpoch by remember { mutableIntStateOf(0) }
-    // 本次 browseIndex 变化是否来自「返回键归位」：是则封面流瞬时定位，不做滚动动画。
+    // 本次 browseIndex 变化是否需要瞬时定位（收起控制栏回当前曲 / 播放模式重排队列 / 预览）：
+    // 是则封面流不做滚动动画，避免动画期间吞掉方向键。
     var snapScroll by remember { mutableStateOf(false) }
 
     // 未提交的试听档位只在本次组合内存活：若播放页被销毁/重建（配置变化等）时仍处于展开态，
@@ -212,6 +218,9 @@ private fun PlayerScreenContent(
     val playerFocus = remember { FocusRequester() }
     val progressFocus = remember { FocusRequester() }
     val translationFocus = remember { FocusRequester() }
+    val shuffleFocus = remember { FocusRequester() }
+    val repeatAllFocus = remember { FocusRequester() }
+    val repeatOneFocus = remember { FocusRequester() }
     val gainFocus = remember { FocusRequester() }
     val favoriteFocus = remember { FocusRequester() }
     val lyricsFocus = remember { FocusRequester() }
@@ -259,6 +268,8 @@ private fun PlayerScreenContent(
         // 指针 / Air mouse 等非 D-pad 路径可能在展开时直接点开队列：按「未确认即取消」回退。
         if (gainExpanded) callbacks.onGainPreview(gainOpenLevel)
         gainExpanded = false
+        // 进入队列页：控制栏已显示、初始焦点在队列按钮（不是随机播放）。
+        revealToShuffle = false
         controlsVisible = true
         returnFocusToQueue = false
         browseIndex = state.queueIndex.coerceIn(0, state.queue.lastIndex)
@@ -277,26 +288,37 @@ private fun PlayerScreenContent(
         // 切歌后当前曲就是这一张，退场时它正好从中央飞回左列。
         browseIndex = index
         returnFocusToQueue = true
+        revealToShuffle = false
         coverFlowVisible = false
         controlsVisible = true
     }
 
-    fun exitCoverFlow() {
-        // 两段式返回：
-        //   ① 翻到别的歌 → 先滑回「正在播放那一首」并停在列表里（不切歌、不关列表）
-        //   ② 已经在当前曲 → 当前封面沿原路飞回播放页左列，内容随之归位
-        val current = state.queueIndex
-        if (current in state.queue.indices && browseIndex != current) {
-            snapScroll = true
-            browseIndex = current
-            // 立刻把焦点交回封面流：不等滚动结束，否则这段时间左右键会被吞，
-            // 用户会以为「第一下返回没反应、必须再按一下」。
-            runCatching { coverRowFocus.requestFocus() }
-            return
-        }
+    /**
+     * 退出队列页回播放页（封面沿原路飞回左列）；焦点还给打开它的队列按钮。
+     * 2026-12-30 起不再有两段式「先滑回当前曲」：封面层按返回直接回播放页。
+     */
+    fun closeQueueFlow() {
         returnFocusToQueue = true
+        revealToShuffle = false
         coverFlowVisible = false
         controlsVisible = true
+    }
+
+    /** 队列页里收起控制栏：封面流不动，焦点落当前播放曲封面（并瞬时居中）。 */
+    fun hideQueueControls() {
+        controlsVisible = false
+        revealToShuffle = false
+        if (state.queue.isNotEmpty()) {
+            snapScroll = true
+            browseIndex = state.queueIndex.coerceIn(state.queue.indices)
+        }
+    }
+
+    /** 队列页封面层按 ↓：显示控制栏，焦点落随机播放（最左圆钮）。 */
+    fun revealQueueControls() {
+        revealToShuffle = true
+        controlsVisible = true
+        interactionEpoch++
     }
 
     fun handleDismissChrome() {
@@ -305,7 +327,10 @@ private fun PlayerScreenContent(
                 callbacks.onGainCommit()
                 gainExpanded = false
             }
-            coverFlowVisible -> exitCoverFlow()
+            // 队列页：控制栏可见时返回只收起控制栏（焦点落当前曲封面），不退出队列页。
+            coverFlowVisible && controlsVisible -> hideQueueControls()
+            // 队列页封面层（控制栏隐藏）按返回：直接回播放页（不切歌、不再两段式）。
+            coverFlowVisible -> closeQueueFlow()
             controlsVisible -> {
                 // 暂停时底部控制条常驻：不再收起控制条，返回键直接退出播放页。
                 if (state.isPlaying) {
@@ -394,23 +419,39 @@ private fun PlayerScreenContent(
     // 进入播放页：焦点落在根节点，此时按 OK 只呼出控制条，不切换播放。
     // 页面可能在淡入动画里，首帧焦点目标还没挂上，所以 1 秒内重试。
     LaunchedEffect(Unit) {
-        var attempts = 0
-        while (!rootHasFocus && attempts < 60) {
-            runCatching { playerFocus.requestFocus() }
-            delay(50)
-            attempts++
+        if (coverFlowVisible) {
+            // 预览 / 截图直接以队列页打开：焦点落控制栏（队列按钮）或封面行，不抢到根节点。
+            var attempts = 0
+            while (attempts < 60) {
+                val target = if (controlsVisible) queueFocus else coverRowFocus
+                if (runCatching { target.requestFocus() }.isSuccess) break
+                delay(50)
+                attempts++
+            }
+        } else {
+            var attempts = 0
+            while (!rootHasFocus && attempts < 60) {
+                runCatching { playerFocus.requestFocus() }
+                delay(50)
+                attempts++
+            }
         }
     }
     // 控制条重新呼出 / 封面流开关时统一归位焦点。
     LaunchedEffect(controlsVisible, coverFlowVisible) {
-        if (coverFlowVisible) {
-            runCatching { coverRowFocus.requestFocus() }
-        } else if (controlsVisible && returnFocusToQueue) {
-            // 关闭播放列表：焦点回到打开它的队列按钮，而不是页面根节点。
-            returnFocusToQueue = false
-            runCatching { queueFocus.requestFocus() }
-        } else {
-            runCatching { playerFocus.requestFocus() }
+        when {
+            coverFlowVisible && controlsVisible -> {
+                // 队列页控制栏显示：进入队列页 / 暂停唤醒 → 队列按钮；封面层按 ↓ 唤出 → 随机播放。
+                val target = if (revealToShuffle) shuffleFocus else queueFocus
+                runCatching { target.requestFocus() }
+            }
+            coverFlowVisible -> runCatching { coverRowFocus.requestFocus() }
+            controlsVisible && returnFocusToQueue -> {
+                // 关闭播放列表：焦点回到打开它的队列按钮，而不是页面根节点。
+                returnFocusToQueue = false
+                runCatching { queueFocus.requestFocus() }
+            }
+            else -> runCatching { playerFocus.requestFocus() }
         }
     }
     // 5 秒无操作自动收起控制条；任何按键 / 焦点移动都会重置计时。
@@ -418,13 +459,23 @@ private fun PlayerScreenContent(
     // 再连同控制条一起收起；自动收回不 commit，只有 OK / 返回才落盘。
     // 暂停时控制条常驻不收起：到点仍自动收回增益胶囊，但不隐藏底部控制条。
     LaunchedEffect(interactionEpoch, controlsVisible, coverFlowVisible, gainExpanded, state.isPlaying) {
-        if (controlsVisible && !coverFlowVisible) {
+        // 2026-12-30：队列页同样 5 秒自动收起（暂停常显）；收起后焦点回当前播放曲封面。
+        if (controlsVisible) {
             val timeoutMs =
                 if (gainExpanded) PlayerMetrics.GAIN_IDLE_TIMEOUT_MS else PlayerMetrics.CHROME_IDLE_TIMEOUT_MS
             delay(timeoutMs)
             if (gainExpanded) callbacks.onGainPreview(gainOpenLevel)
             gainExpanded = false
-            if (state.isPlaying) controlsVisible = false
+            if (state.isPlaying) {
+                controlsVisible = false
+                if (coverFlowVisible) {
+                    revealToShuffle = false
+                    if (state.queue.isNotEmpty()) {
+                        snapScroll = true
+                        browseIndex = state.queueIndex.coerceIn(state.queue.indices)
+                    }
+                }
+            }
         }
     }
     // 暂停（包括进入播放页时尚未播放）时底部控制条常显；播放中恢复 5 秒自动收起。
@@ -440,6 +491,14 @@ private fun PlayerScreenContent(
             browseIndex = browseIndex.coerceIn(state.queue.indices)
         }
     }
+    // 播放模式切换会重排队列（随机 / 恢复原顺序）：队列页里立即回到当前曲并瞬时定位到新顺序。
+    // 只用 guid 顺序做 key：切收藏只改 isFavorite，不应让队列页的浏览位置跳回当前曲。
+    LaunchedEffect(state.queue.map { it.guid }) {
+        if (coverFlowVisible && state.queue.isNotEmpty()) {
+            snapScroll = true
+            browseIndex = state.queueIndex.coerceIn(state.queue.indices)
+        }
+    }
     // 歌词开关动画：只驱动 layout/draw 读取的进度，切换时不会整页每帧重组。
     LaunchedEffect(state.showLyrics) {
         val target = if (state.showLyrics) 1f else 0f
@@ -448,24 +507,7 @@ private fun PlayerScreenContent(
         }
     }
 
-    BackHandler {
-        when {
-            gainExpanded -> {
-                callbacks.onGainCommit()
-                gainExpanded = false
-            }
-            coverFlowVisible -> exitCoverFlow()
-            controlsVisible -> {
-                if (state.isPlaying) {
-                    controlsVisible = false
-                    runCatching { playerFocus.requestFocus() }
-                } else {
-                    callbacks.onClose()
-                }
-            }
-            else -> callbacks.onClose()
-        }
-    }
+    BackHandler { handleDismissChrome() }
 
     // 根节点的返回键：增益胶囊展开时先保存并收起胶囊；控制条可见时再收起控制条（并消费随后 KeyUp），
     // 否则交给上面的 BackHandler。
@@ -480,47 +522,56 @@ private fun PlayerScreenContent(
                 rootHasFocus = it.hasFocus
             }
             .focusProperties {
-                // 控制条展开后焦点仍在根节点：三圆在上、胶囊在下。
-                // 上 → 翻译（三圆），下 → 底部歌词开关（胶囊左侧）。
-                up = translationFocus
+                // 控制条展开后焦点仍在根节点：圆钮行在上、胶囊在下。
+                // 上 → 翻译（最左圆钮），下 → 底部歌词开关（胶囊左侧）。
+                // 队列页里翻译按钮已渐隐，根节点上方向不指向它。
+                up = if (coverFlowVisible) FocusRequester.Cancel else translationFocus
                 down = lyricsFocus
                 right = progressFocus
                 left = FocusRequester.Cancel
             }
             .onPreviewKeyEvent { event ->
-                if (coverFlowVisible) return@onPreviewKeyEvent false
                 // 任意 KeyDown 都续期 5 秒自动收起：OK/Enter 的点击在 KeyUp 才触发，
                 // 如果只靠方向键续期，4.9s 按下的 OK 可能在超时之后才抬起。这里不改变消费结果。
-                if (event.type == KeyEventType.KeyDown) interactionEpoch++
+                if (event.type == KeyEventType.KeyDown && controlsVisible) interactionEpoch++
                 val isCenter = event.key == Key.DirectionCenter || event.key == Key.Enter
-                when {
-                    consumeBackKeyUp && event.key == Key.Back -> {
-                        if (event.type == KeyEventType.KeyUp) consumeBackKeyUp = false
-                        true
-                    }
-
-                    consumeCenterKeyUp -> {
-                        if (event.type == KeyEventType.KeyUp) consumeCenterKeyUp = false
-                        true
-                    }
-
-                    event.type != KeyEventType.KeyDown -> false
-                    event.key == Key.Back -> {
-                        if (controlsVisible || gainExpanded) {
-                            consumeBackKeyUp = true
-                            if (gainExpanded) {
-                                // 展开时「保存并收起」：控制条保持可见，焦点留在增益节点上。
-                                callbacks.onGainCommit()
-                                gainExpanded = false
-                            } else {
-                                handleDismissChrome()
-                            }
-                            true
+                if (consumeBackKeyUp && event.key == Key.Back) {
+                    if (event.type == KeyEventType.KeyUp) consumeBackKeyUp = false
+                    return@onPreviewKeyEvent true
+                }
+                if (consumeCenterKeyUp) {
+                    if (event.type == KeyEventType.KeyUp) consumeCenterKeyUp = false
+                    return@onPreviewKeyEvent true
+                }
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (event.key == Key.Back) {
+                    // 队列页里也由根节点统一处理返回：
+                    //   控制栏可见 → 收起控制栏（焦点回当前曲封面）；控制栏隐藏 → 直接回播放页。
+                    return@onPreviewKeyEvent if (coverFlowVisible || controlsVisible || gainExpanded) {
+                        consumeBackKeyUp = true
+                        if (gainExpanded) {
+                            // 展开时「保存并收起」：控制条保持可见，焦点留在增益节点上。
+                            callbacks.onGainCommit()
+                            gainExpanded = false
                         } else {
-                            false
+                            handleDismissChrome()
                         }
+                        true
+                    } else {
+                        false
                     }
-
+                }
+                if (coverFlowVisible) {
+                    // 封面层（控制栏隐藏）按 ↓：显示底部控制栏，焦点落随机播放；其余按键交给封面流。
+                    // 按上永远到不了卡片：控制栏内圆钮 / 队列按钮的 up 都是 Cancel 或圆钮行。
+                    return@onPreviewKeyEvent if (event.key == Key.DirectionDown && !controlsVisible) {
+                        revealQueueControls()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                when {
                     isCenter -> when {
                         !controlsVisible -> {
                             consumeCenterKeyUp = true
@@ -581,8 +632,46 @@ private fun PlayerScreenContent(
             )
         }
 
+        if (coverFlowRendered) {
+            PlayerCoverFlow(
+                queue = state.queue,
+                browseIndex = browseIndex,
+                currentIndex = state.queueIndex,
+                isPlaying = state.isPlaying,
+                queueTitle = state.queueTitle,
+                slideOrigin = coverSlideOrigin,
+                enterProgress = coverFlowEnterProvider,
+                otherCoversProgress = otherCoversProvider,
+                otherCoversSettled = otherCoversSettled,
+                labelProgress = otherLabelsProvider,
+                labelSettled = otherCoversLabelSettled,
+                focusRequester = coverRowFocus,
+                // 队列页控制栏显示时焦点在控制栏，封面流不能抢焦点。
+                requestFocusOnBrowse = coverFlowVisible && !controlsVisible,
+                snapScroll = snapScroll,
+                onMove = { delta ->
+                    if (state.queue.isNotEmpty()) {
+                        snapScroll = false
+                        browseIndex = (browseIndex + delta).coerceIn(state.queue.indices)
+                    }
+                },
+                onBack = ::closeQueueFlow,
+                onConfirm = {
+                    val target = state.queue.getOrNull(browseIndex) ?: return@PlayerCoverFlow
+                    // 选中的就是当前曲：当作「关列表」，同样一次退出。
+                    if (browseIndex != state.queueIndex) {
+                        confirmSelection(browseIndex)
+                    } else {
+                        closeQueueFlow()
+                    }
+                },
+                artistColor = artistColor,
+            )
+        }
+
+        // 2026-12-30：队列页也显示同一套底部控制栏（控制栏画在封面流之上，圆钮盖住卡片标签）。
         AnimatedVisibility(
-            visible = controlsVisible && !coverFlowVisible,
+            visible = controlsVisible,
             enter = fadeIn(animationSpec = tween(PlayerMetrics.CHROME_FADE_IN_MS, easing = FastOutSlowInEasing)),
             exit = fadeOut(animationSpec = tween(PlayerMetrics.CHROME_FADE_OUT_MS, easing = FastOutSlowInEasing)),
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
@@ -597,8 +686,13 @@ private fun PlayerScreenContent(
                 gainExpanded = gainExpanded,
                 showTranslation = state.showTranslation,
                 showLyrics = state.showLyrics,
+                playMode = state.playMode,
+                queuePage = coverFlowVisible,
                 progressFocus = progressFocus,
                 translationFocus = translationFocus,
+                shuffleFocus = shuffleFocus,
+                repeatAllFocus = repeatAllFocus,
+                repeatOneFocus = repeatOneFocus,
                 gainFocus = gainFocus,
                 favoriteFocus = favoriteFocus,
                 lyricsFocus = lyricsFocus,
@@ -615,7 +709,10 @@ private fun PlayerScreenContent(
                 onToggleFavorite = { callbacks.onToggleFavorite() },
                 onToggleTranslation = { callbacks.onToggleTranslation() },
                 onToggleLyrics = { callbacks.onToggleLyrics() },
-                onOpenQueue = ::enterCoverFlow,
+                onSelectPlayMode = { mode -> callbacks.onSelectPlayMode(mode) },
+                onOpenQueue = {
+                    if (coverFlowVisible) closeQueueFlow() else enterCoverFlow()
+                },
                 onGainClick = {
                     if (gainExpanded) {
                         callbacks.onGainCommit()
@@ -627,44 +724,6 @@ private fun PlayerScreenContent(
                     }
                 },
                 onGainStep = { delta -> callbacks.onGainStep(delta) },
-            )
-        }
-
-        if (coverFlowRendered) {
-            PlayerCoverFlow(
-                queue = state.queue,
-                browseIndex = browseIndex,
-                currentIndex = state.queueIndex,
-                isPlaying = state.isPlaying,
-                queueTitle = state.queueTitle,
-                slideOrigin = coverSlideOrigin,
-                enterProgress = coverFlowEnterProvider,
-                otherCoversProgress = otherCoversProvider,
-                otherCoversSettled = otherCoversSettled,
-                labelProgress = otherLabelsProvider,
-                labelSettled = otherCoversLabelSettled,
-                focusRequester = coverRowFocus,
-                requestFocusOnBrowse = coverFlowVisible,
-                snapScroll = snapScroll,
-                onMove = { delta ->
-                    if (state.queue.isNotEmpty()) {
-                        snapScroll = false
-                        browseIndex = (browseIndex + delta).coerceIn(state.queue.indices)
-                    }
-                },
-                onBack = ::exitCoverFlow,
-                onConfirm = {
-                    val target = state.queue.getOrNull(browseIndex) ?: return@PlayerCoverFlow
-                    // 选中的就是当前曲：当作「关列表」，同样一次退出。
-                    if (browseIndex != state.queueIndex) {
-                        confirmSelection(browseIndex)
-                    } else {
-                        returnFocusToQueue = true
-                        coverFlowVisible = false
-                        controlsVisible = true
-                    }
-                },
-                artistColor = artistColor,
             )
         }
     }

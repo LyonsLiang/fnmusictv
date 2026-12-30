@@ -41,6 +41,21 @@ class HomeScreenshotTest {
     fun renderPlayerChrome() = render("playerchrome")
 
     @Test
+    fun renderPlayerShuffle() = render("playershuffle")
+
+    @Test
+    fun renderPlayerSingle() = render("playersingle")
+
+    @Test
+    fun renderPlayerQueueBar() = render("playerqueuebar", 4000)
+
+    @Test
+    fun renderPlayerQueueBarHidden() = render("playerqueuebarhidden", 4000)
+
+    @Test
+    fun renderPlayerQueueShuffle() = render("playerqueueshuffle", 4000)
+
+    @Test
     fun renderPlayerGain0() = render("playergain0")
 
     @Test

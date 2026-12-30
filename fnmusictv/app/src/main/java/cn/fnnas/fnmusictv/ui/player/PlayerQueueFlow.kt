@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -55,6 +56,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -120,11 +122,14 @@ fun PlayerCoverFlow(
      * 否则会盖掉「返回后焦点落回队列按钮」。
      */
     requestFocusOnBrowse: Boolean = true,
-    /** true = 本次浏览序号变化来自返回键归位：瞬时居中，不做滚动动画（动画会吞方向键）。 */
+    /** true = 本次浏览序号变化需要瞬时居中（收起控制栏回当前曲 / 模式重排 / 预览），不做滚动动画。 */
     snapScroll: Boolean,
     onMove: (Int) -> Unit,
     onConfirm: () -> Unit,
-    /** 返回键：必须在这里显式接收。焦点在这一行时，BACK 不会冒泡到外层 BackHandler。 */
+    /**
+     * 返回键回调（焦点在封面行时由此显式接收）。
+     * 2026-12-30 起队列页的返回由 PlayerScreen 根节点预览统一分层处理；此回调保留作兜底。
+     */
     onBack: () -> Unit,
     /** 歌手行颜色：与播放页左列歌手一致（由底色提亮得到），退场交叉淡化时不会跳色。 */
     artistColor: Color = PlayerColors.Muted,
@@ -188,7 +193,8 @@ fun PlayerCoverFlow(
         // 记住上一次的浏览序号：只有「用户主动左右翻」才用动画滚动；
         // 由返回键触发的「滑回当前曲」用瞬时定位——动画滚动期间会吞掉方向键，
         // 会让用户觉得第一下返回之后列表就不能再左右翻了。
-        LaunchedEffect(browseIndex, queue.size) {
+        // 队列顺序变化（播放模式切换：随机重排 / 恢复原顺序）也要重新定位到当前浏览项。
+        LaunchedEffect(browseIndex, queue.map { it.guid }) {
             if (queue.isEmpty()) return@LaunchedEffect
             val target = browseIndex.coerceIn(queue.indices)
             // snapScroll 不进 key：它只是「这次变化要不要瞬时定位」的标志。
@@ -244,6 +250,9 @@ fun PlayerCoverFlow(
                 }
                 .offset(y = coverTop - clipExtra)
                 .focusRequester(focusRequester)
+                // 封面层 ↑ 无动作（2026-12-30：不要从封面流跳到根节点 / 控制栏）。
+                .focusProperties { up = FocusRequester.Cancel }
+                .testTag("playerCoverRow")
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (event.key) {

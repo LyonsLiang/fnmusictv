@@ -1,5 +1,8 @@
 package cn.fnnas.fnmusictv.ui.player
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -24,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +71,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.fnnas.fnmusictv.R
+import cn.fnnas.fnmusictv.player.PlayMode
 import cn.fnnas.fnmusictv.ui.components.StretchedText
 import kotlin.math.roundToInt
 
@@ -102,8 +107,14 @@ fun PlayerControlBar(
     gainExpanded: Boolean,
     showTranslation: Boolean,
     showLyrics: Boolean,
+    playMode: PlayMode,
+    /** 是否在队列页（封面流上方）显示：翻译渐隐、歌词 tab 灰显不可聚焦、进度条不可聚焦、圆钮行 ↓ 到队列按钮。 */
+    queuePage: Boolean,
     progressFocus: FocusRequester,
     translationFocus: FocusRequester,
+    shuffleFocus: FocusRequester,
+    repeatAllFocus: FocusRequester,
+    repeatOneFocus: FocusRequester,
     favoriteFocus: FocusRequester,
     gainFocus: FocusRequester,
     lyricsFocus: FocusRequester,
@@ -114,6 +125,7 @@ fun PlayerControlBar(
     onToggleFavorite: () -> Unit,
     onToggleTranslation: () -> Unit,
     onToggleLyrics: () -> Unit,
+    onSelectPlayMode: (PlayMode) -> Unit,
     onOpenQueue: () -> Unit,
     onGainClick: () -> Unit,
     onGainStep: (Int) -> Unit,
@@ -122,6 +134,19 @@ fun PlayerControlBar(
     var progressFocused by remember { mutableStateOf(false) }
     var trackWidthPx by remember { mutableStateOf(0) }
     var elapsedWidthPx by remember { mutableStateOf(0) }
+    // 队列页里「队列按钮 ↑ → 刚才离开的那颗圆钮」；每次进入队列页重置为随机播放（首次打开口径）。
+    var lastCircle by remember { mutableStateOf(QueueCircle.Shuffle) }
+    LaunchedEffect(queuePage) {
+        if (queuePage) lastCircle = QueueCircle.Shuffle
+    }
+    val circleDownFocus = if (queuePage) queueFocus else progressFocus
+    val queueTabUpFocus = when (lastCircle) {
+        QueueCircle.Shuffle -> shuffleFocus
+        QueueCircle.RepeatAll -> repeatAllFocus
+        QueueCircle.RepeatOne -> repeatOneFocus
+        QueueCircle.Favorite -> favoriteFocus
+        QueueCircle.Gain -> gainFocus
+    }
 
     val latestPosition = rememberUpdatedState(positionMs)
     val latestOnSeek = rememberUpdatedState(onSeekBy)
@@ -148,7 +173,9 @@ fun PlayerControlBar(
             .background(scrim),
     ) {
         Box(Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = PlayerMetrics.BAR_PADDING_H.dp)) {
-            // 三圆钮列：译文 / 收藏 / 音频增益（竖胶囊）。右缘 1840，间距 24。
+            // 圆钮列：译文 / 随机播放 / 列表循环 / 单曲循环 / 收藏 / 音频增益（竖胶囊）。
+            // 右缘 1840，间距 24；6 个时 x=1300/1394/1488/1582/1676/1770，队列页译文渐隐后
+            // 剩下 5 个仍落在 1394..1770（与参考图一致，无需挪动其它按钮）。
             // Row 以底边为基准：高度由增益槽撑到 234，底边 = 栏顶 780 + 17 + 70 = 867；
             // 上移 147 = BUTTONS_TOP + BUTTON_SIZE - GAIN_CAPSULE_HEIGHT，翻译/收藏仍在 797..867。
             Row(
@@ -161,24 +188,95 @@ fun PlayerControlBar(
                 horizontalArrangement = Arrangement.spacedBy(PlayerMetrics.BUTTON_GAP.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
+                // 翻译：队列页里渐隐消失（位置保持右对齐，其余 5 个圆钮位置不动）。
+                AnimatedVisibility(
+                    visible = !queuePage,
+                    enter = fadeIn(animationSpec = tween(220)),
+                    exit = fadeOut(animationSpec = tween(220)),
+                ) {
+                    PlayerCircleIconButton(
+                        icon = PlayerCircleIconSpec.Asset(R.drawable.player_translate),
+                        iconSize = 42.dp,
+                        description = if (showTranslation) "关闭译文" else "显示译文",
+                        selected = showTranslation,
+                        // 2026-12-24：开启态改成「开关」样式，与底部歌词开关一致——
+                        // 未聚焦选中 = 白 31% 圆底 + 白色图标；关闭 = 白 8% 圆底 + 白色图标；
+                        // 只有聚焦才是纯白底 + 深色图标（不再默认纯白，视觉上不抢焦点）。
+                        selectedAlpha = 0.31f,
+                        unfocusedContentColor = PlayerColors.Text,
+                        focusRequester = translationFocus,
+                        upFocus = FocusRequester.Cancel,
+                        downFocus = progressFocus,
+                        rightFocus = shuffleFocus,
+                        onFocus = onInteraction,
+                        onClick = {
+                            onInteraction()
+                            onToggleTranslation()
+                        },
+                    )
+                }
+                // 2026-12-30：三种播放模式互斥、始终亮一个（默认列表循环）；点已点亮无反应由控制器保证。
                 PlayerCircleIconButton(
-                    icon = PlayerCircleIconSpec.Asset(R.drawable.player_translate),
-                    iconSize = 42.dp,
-                    description = if (showTranslation) "关闭译文" else "显示译文",
-                    selected = showTranslation,
-                    // 2026-12-24：开启态改成「开关」样式，与底部歌词开关一致——
-                    // 未聚焦选中 = 白 31% 圆底 + 白色图标；关闭 = 白 8% 圆底 + 白色图标；
-                    // 只有聚焦才是纯白底 + 深色图标（不再默认纯白，视觉上不抢焦点）。
+                    icon = PlayerCircleIconSpec.Asset(R.drawable.player_shuffle),
+                    iconSize = 34.dp,
+                    description = "随机播放",
+                    selected = playMode == PlayMode.Shuffle,
                     selectedAlpha = 0.31f,
                     unfocusedContentColor = PlayerColors.Text,
-                    focusRequester = translationFocus,
+                    focusRequester = shuffleFocus,
                     upFocus = FocusRequester.Cancel,
-                    downFocus = progressFocus,
-                    rightFocus = favoriteFocus,
-                    onFocus = onInteraction,
+                    downFocus = circleDownFocus,
+                    leftFocus = if (queuePage) FocusRequester.Cancel else translationFocus,
+                    rightFocus = repeatAllFocus,
+                    onFocus = {
+                        lastCircle = QueueCircle.Shuffle
+                        onInteraction()
+                    },
                     onClick = {
                         onInteraction()
-                        onToggleTranslation()
+                        onSelectPlayMode(PlayMode.Shuffle)
+                    },
+                )
+                PlayerCircleIconButton(
+                    icon = PlayerCircleIconSpec.Asset(R.drawable.player_repeat_all),
+                    iconSize = 34.dp,
+                    description = "列表循环",
+                    selected = playMode == PlayMode.ListLoop,
+                    selectedAlpha = 0.31f,
+                    unfocusedContentColor = PlayerColors.Text,
+                    focusRequester = repeatAllFocus,
+                    upFocus = FocusRequester.Cancel,
+                    downFocus = circleDownFocus,
+                    leftFocus = shuffleFocus,
+                    rightFocus = repeatOneFocus,
+                    onFocus = {
+                        lastCircle = QueueCircle.RepeatAll
+                        onInteraction()
+                    },
+                    onClick = {
+                        onInteraction()
+                        onSelectPlayMode(PlayMode.ListLoop)
+                    },
+                )
+                PlayerCircleIconButton(
+                    icon = PlayerCircleIconSpec.Asset(R.drawable.player_repeat_one),
+                    iconSize = 34.dp,
+                    description = "单曲循环",
+                    selected = playMode == PlayMode.SingleLoop,
+                    selectedAlpha = 0.31f,
+                    unfocusedContentColor = PlayerColors.Text,
+                    focusRequester = repeatOneFocus,
+                    upFocus = FocusRequester.Cancel,
+                    downFocus = circleDownFocus,
+                    leftFocus = repeatAllFocus,
+                    rightFocus = favoriteFocus,
+                    onFocus = {
+                        lastCircle = QueueCircle.RepeatOne
+                        onInteraction()
+                    },
+                    onClick = {
+                        onInteraction()
+                        onSelectPlayMode(PlayMode.SingleLoop)
                     },
                 )
                 PlayerCircleIconButton(
@@ -190,10 +288,13 @@ fun PlayerControlBar(
                     selected = favorite,
                     focusRequester = favoriteFocus,
                     upFocus = FocusRequester.Cancel,
-                    downFocus = progressFocus,
-                    leftFocus = translationFocus,
+                    downFocus = circleDownFocus,
+                    leftFocus = repeatOneFocus,
                     rightFocus = gainFocus,
-                    onFocus = onInteraction,
+                    onFocus = {
+                        lastCircle = QueueCircle.Favorite
+                        onInteraction()
+                    },
                     onClick = {
                         onInteraction()
                         onToggleFavorite()
@@ -206,10 +307,13 @@ fun PlayerControlBar(
                     expanded = gainExpanded,
                     focusRequester = gainFocus,
                     upFocus = FocusRequester.Cancel,
-                    downFocus = progressFocus,
+                    downFocus = circleDownFocus,
                     leftFocus = favoriteFocus,
                     description = "音频增益，当前 ${audioGainLabel(gainLevel)}",
-                    onFocus = onInteraction,
+                    onFocus = {
+                        lastCircle = QueueCircle.Gain
+                        onInteraction()
+                    },
                     onClick = onGainClick,
                     onStep = onGainStep,
                     onInteraction = onInteraction,
@@ -231,6 +335,8 @@ fun PlayerControlBar(
                         .focusProperties {
                             up = translationFocus
                             down = lyricsFocus
+                            // 队列页里进度条不可聚焦（不在焦点链里）。
+                            canFocus = !queuePage
                         }
                         .focusRequester(progressFocus)
                         .onFocusChanged {
@@ -382,9 +488,11 @@ fun PlayerControlBar(
             PlayerLyricsQueuePill(
                 showLyrics = showLyrics,
                 queueCount = queueCount,
+                queuePage = queuePage,
                 lyricsFocus = lyricsFocus,
                 queueFocus = queueFocus,
                 upFocus = progressFocus,
+                queueUpFocus = queueTabUpFocus,
                 onInteraction = onInteraction,
                 onToggleLyrics = onToggleLyrics,
                 onOpenQueue = onOpenQueue,
@@ -402,15 +510,20 @@ fun PlayerControlBar(
  * 外层 172×70、白 8% 只是常显背景，不是焦点节点/语义节点；内部左右两个 72×62 小胶囊各自可聚焦：
  *  - 左「歌词」：开启且未聚焦时白 31% 底（约 #887A7A）+ 白图标，关闭时小胶囊透明、图标保留；
  *  - 右「队列」：未聚焦透明 + 白图标，OK 打开现有全屏队列。
+ *  - 2026-12-30 队列页：右「队列」是当前页（未聚焦也保持白 31% 泡泡），左「歌词」灰显且不可聚焦/不可点；
+ *    队列 tab 的 OK 在队列页里退出队列页、在播放页里打开队列页。
  * 两 tab 聚焦时都是纯白底 + 深色图标（与 ui53 一致，不加外圈/缩放）；聚焦与点击都回调 onInteraction。
  */
 @Composable
 private fun PlayerLyricsQueuePill(
     showLyrics: Boolean,
     queueCount: Int,
+    /** 是否在队列页：队列 tab = 当前页（31% 白泡泡），歌词 tab 灰显且不可聚焦。 */
+    queuePage: Boolean,
     lyricsFocus: FocusRequester,
     queueFocus: FocusRequester,
     upFocus: FocusRequester,
+    queueUpFocus: FocusRequester,
     onInteraction: () -> Unit,
     onToggleLyrics: () -> Unit,
     onOpenQueue: () -> Unit,
@@ -436,6 +549,7 @@ private fun PlayerLyricsQueuePill(
                 .background(
                     when {
                         lyricsFocused -> FocusContainerColor
+                        queuePage -> Color.Transparent
                         showLyrics -> Color.White.copy(alpha = 0.31f)
                         else -> Color.Transparent
                     }
@@ -444,7 +558,9 @@ private fun PlayerLyricsQueuePill(
                     up = upFocus
                     down = FocusRequester.Cancel
                     left = FocusRequester.Cancel
-                    right = queueFocus
+                    right = if (queuePage) FocusRequester.Cancel else queueFocus
+                    // 队列页里歌词 tab 灰显、不可聚焦。
+                    canFocus = !queuePage
                 }
                 .focusRequester(lyricsFocus)
                 .onFocusChanged {
@@ -454,6 +570,7 @@ private fun PlayerLyricsQueuePill(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
+                    enabled = !queuePage,
                 ) {
                     onInteraction()
                     onToggleLyrics()
@@ -467,22 +584,33 @@ private fun PlayerLyricsQueuePill(
             Icon(
                 painter = painterResource(R.drawable.player_lyrics),
                 contentDescription = null,
-                tint = if (lyricsFocused) FocusContentColor else PlayerColors.Text,
+                tint = when {
+                    lyricsFocused -> FocusContentColor
+                    queuePage -> PlayerColors.Text.copy(alpha = 0.30f)
+                    else -> PlayerColors.Text
+                },
                 modifier = Modifier.size(28.dp),
             )
         }
         // 右：播放队列 tab（动作焦点；聚焦时整块变白、图标反色）。
+        // 队列页里它是当前页：未聚焦也保持 31% 白泡泡；播放页里只有聚焦时才亮。
         Box(
             Modifier
                 .align(Alignment.CenterStart)
                 .offset(x = (PlayerMetrics.PILL_WIDTH - PlayerMetrics.PILL_INSET - PlayerMetrics.PILL_TAB_WIDTH).dp)
                 .size(PlayerMetrics.PILL_TAB_WIDTH.dp, PlayerMetrics.PILL_TAB_HEIGHT.dp)
                 .clip(tabShape)
-                .background(if (queueFocused) FocusContainerColor else Color.Transparent)
+                .background(
+                    when {
+                        queueFocused -> FocusContainerColor
+                        queuePage -> Color.White.copy(alpha = 0.31f)
+                        else -> Color.Transparent
+                    }
+                )
                 .focusProperties {
-                    up = upFocus
+                    up = if (queuePage) queueUpFocus else upFocus
                     down = FocusRequester.Cancel
-                    left = lyricsFocus
+                    left = if (queuePage) FocusRequester.Cancel else lyricsFocus
                     right = FocusRequester.Cancel
                 }
                 .focusRequester(queueFocus)
@@ -499,6 +627,7 @@ private fun PlayerLyricsQueuePill(
                 }
                 .semantics {
                     contentDescription = "播放队列，共 $queueCount 首"
+                    selected = queuePage
                 },
             contentAlignment = Alignment.Center,
         ) {
@@ -511,6 +640,9 @@ private fun PlayerLyricsQueuePill(
         }
     }
 }
+
+/** 圆钮行里「最后获焦」的一颗；队列按钮 ↑ 回到它（首次进入队列页是随机播放）。 */
+private enum class QueueCircle { Shuffle, RepeatAll, RepeatOne, Favorite, Gain }
 
 /** 增益级别的展示文案：0 级 = 关闭，其余为「+N dB」。 */
 fun audioGainLabel(level: Int): String =

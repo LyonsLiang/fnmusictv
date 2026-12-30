@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.fnnas.fnmusictv.R
+import cn.fnnas.fnmusictv.player.PlayMode
 import cn.fnnas.fnmusictv.ui.components.FnButton
 import cn.fnnas.fnmusictv.ui.components.StretchedText
 import cn.fnnas.fnmusictv.ui.screens.AlbumScreen
@@ -225,7 +226,16 @@ private fun AppRootContent(vm: AppViewModel) {
                         onShuffle = {
                             val tracks = vm.albumDetail?.tracks.orEmpty()
                             if (tracks.isNotEmpty()) {
-                                vm.player.playQueue(tracks.shuffled(), 0, title = vm.albumDetail?.album?.name)
+                                // 2026-12-30：统一成「随机播放模式」——当前曲（若属于本专辑）固定第 1 位，
+                                // 其余打乱；切回列表循环 / 单曲循环时恢复专辑原顺序。
+                                val currentGuid = vm.player.current?.guid
+                                val start = tracks.indexOfFirst { it.guid == currentGuid }.takeIf { it >= 0 } ?: 0
+                                vm.player.playQueue(
+                                    tracks,
+                                    start,
+                                    title = vm.albumDetail?.album?.name,
+                                    mode = PlayMode.Shuffle,
+                                )
                             }
                         },
                         onArtistClick = { vm.openArtist(it) },
@@ -322,8 +332,7 @@ private fun AppRootContent(vm: AppViewModel) {
                             positionMs = { vm.player.positionMs },
                             durationMs = vm.player.durationMs,
                             isPlaying = vm.player.isPlaying,
-                            shuffle = vm.player.shuffle,
-                            repeatMode = vm.player.repeatMode,
+                            playMode = vm.player.playMode,
                             gainLevel = vm.gainLevel,
                             showTranslation = vm.showTranslation,
                             showLyrics = vm.showLyrics,
@@ -334,8 +343,7 @@ private fun AppRootContent(vm: AppViewModel) {
                             onPrevious = { vm.player.previous() },
                             onSeekBy = { vm.seekBy(it) },
                             onSeekTo = { vm.seekTo(it) },
-                            onToggleShuffle = { vm.player.toggleShuffle() },
-                            onCycleRepeat = { vm.player.cycleRepeat() },
+                            onSelectPlayMode = { mode -> vm.player.setPlayMode(mode) },
                             onToggleFavorite = {
                                 current?.let { track ->
                                     vm.toggleFavorite(track)
