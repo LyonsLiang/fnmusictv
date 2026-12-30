@@ -1,5 +1,18 @@
 # 变更记录
 
+## [未发布] — 2026-12-30 · 队列页默认焦点回到当前曲封面卡片（`001b5d2`，44.64；同包含 `bb7a66d` 收藏提示 3 秒）
+
+- **需求 / 口径**（2026-12-30 晚用户确认）：进入队列页后默认焦点放在**当前播放歌曲的封面卡片**（不再落队列按钮），进入时底部控制栏仍显示；封面卡片 ←/→ 只移焦点不切歌、OK 确认（别的歌切歌并退出回播放页 / 当前曲只关列表回播放页）；封面卡片 ↓：**控制栏可见 → 随机播放圆钮**（`shuffleFocus`；翻译在队列页仍渐隐隐藏），控制栏隐藏 → 唤出控制栏并落随机播放（不变）；队列按钮仍可经圆钮行 ↓ 到达、OK 退出、↑ 回上次圆钮；**暂停唤醒**（队列页控制栏因暂停出现）焦点回封面卡片（旧为队列按钮），属新口径直接结果；返回分层 / 5s 自动收起 / 暂停常显 / 队列 tab 当前页 / 歌词 tab 与进度条不可聚焦不变。口径来源：`.dsh-handoff/handoff-session-queue-cover-focus-2026-12-30.md` / `rework-player-play-modes-2026-12-30.md` §1.3。
+- **实现**（提交 `001b5d2` `fix: 队列页默认焦点回到当前曲封面卡片（↓ 到随机播放）`，3 文件 +63/−18）：
+  - `ui/screens/PlayerScreen.kt`：`LaunchedEffect(controlsVisible, coverFlowVisible)` 的 `coverFlowVisible && controlsVisible` 目标改为 `revealToShuffle ? shuffleFocus : coverRowFocus`；`coverFlowVisible`（隐藏）→ 封面行；新增 `focusCoverRowWhenReady()`（6×40ms 短重试）；预览 / 直接以队列页打开只落封面行、空队列不重试、重试改 `getOrDefault(false)`；5s 自动收起用最新 `queueIndex/queueSize`；`downFocus = if (coverFlowVisible) shuffleFocus else Cancel`；根节点仅在控制栏隐藏时消费 `↓` → `revealQueueControls()`。
+  - `ui/player/PlayerQueueFlow.kt`：`PlayerCoverFlow` 新增 `downFocus` 参数，封面行 `focusProperties { up = Cancel; down = downFocus }`；`rememberUpdatedState(requestFocusOnBrowse)` 防止滚动完成把焦点从控制栏抢回封面行。
+  - `PlayerModesUiTest.kt`：新增 `enterQueuePageFocusesCurrentCoverWithControlsVisible`；`queuePageShowsControlBarWithTranslationHiddenAndQueueTabCurrent` 补 `playerCoverRow` 初始焦点断言。
+- **单测**：全量 **242 例 = 240 通过 + 2 跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`）+ 0 失败 / 0 错误（**45 个测试类**；`PlayerModesUiTest` 9→**10**）；`FavoriteToastTimingTest` 断言 3000 / 2500（`bb7a66d`，数量不变）。
+- **产物**：APK `_work/apk/fnmusictv-0.1.2-queue-cover-focus-2026-12-30.apk`（**24,510,179 bytes**，SHA-256 `8a1f13b1200662d25ec09bb70805b0b8b1d78203170ce1d52349933c2ebd35b9`，release / 0.1.2 / versionCode 3；含 `001b5d2` + `bb7a66d` 3 秒 + `0c25267` + `1647e7b` + 既有全部已提交改动；已装电视 + AOT `arm: [status=speed]`、设备内 `base.apk` SHA 一致、启动后停在首页）；上一测试包 `_work/apk/fnmusictv-0.1.2-favorite-toast-2s-2026-12-30.apk`（`91dae9b7…adab`，44.63 补充 2 秒）已被取代；中途 3s 包 `_work/apk/fnmusictv-0.1.2-favorite-toast-3s-2026-12-30.apk`（`31a3feaf…96bf8`）亦已被取代；正式包仍 0.1.2 / ui80。
+- **同包附带 · 收藏提示 3 秒（`bb7a66d`）**：`FavoriteToastTiming` `TOTAL_MS` 2000→**3000**、`HOLD_MS` 1500→**2500**（淡入 200 + 淡出 300 不变；`FavoriteToastTimingTest` 断言 3000 / 2500，`FavoriteToastUiTest` 同步）；仅代码 + 包，**未做 agent 真机验证、无 3 秒版录屏 / 时长对照**，3 秒时长未单独验证；`0c25267` 的 2 秒记录与 44.63 初版 1.7 秒记录保留为历史。
+- **真机 / 证据**：**新焦点行为用户已自测通过（2026-12-30 晚，用户口述验收通过；无 agent / 用户具体截图或测量，细节以用户口述为准）**；3 秒时长未单独验证；agent 只做到安装 + AOT + 启动停在首页（`_work/queue-cover-focus-2026-12-30/verify/10-final-installed-home.png`），音量 / 代理 / 关屏等收尾未由 agent 确认。证据 `_work/queue-cover-focus-2026-12-30/verify/`（`README.md`、`wrap-up.txt`、`pre-install.txt`、`00-before.png`、`01-launch.png` 中间包、`10-final-installed-home.png`）；无新焦点行为真机截图 / 录屏 / 测量。
+- **状态**：代码 `001b5d2` + `bb7a66d`，文档本轮同步（7 源 + 7 dist），**未 push、未发版**；正式包仍 0.1.2 / ui80；qa-device 44.64、design-spec v35 / §8，交接 `handoff-session-queue-cover-focus-2026-12-30.md`；返工手册 `.dsh-handoff/rework-player-play-modes-2026-12-30.md`（已按 44.64 更新）。
+
 ## [未发布] — 2026-12-30 · 收藏提示时长调到 2 秒（0c25267，44.63 补充）
 
 - **需求**：用户 2026-12-30 晚要求把播放页 / 队列页收藏右上角提示（44.63）的总时长从 1.7 秒调到 **2 秒**；其余（文案、几何、图标、阴影、焦点、底部收藏圆钮、切歌 / 进出队列 / 离开播放页收起）不变。
@@ -8,7 +21,7 @@
 - **真机录屏 / 时长对照**（2026-12-30 晚，2s 测试包；电视 1920×1080）：`player-favorite-toast-demo-playing-2s-raw.mp4`（15.91s / 445 帧 ≈27.9fps）、30fps 规范化 `player-favorite-toast-demo-playing-2s-2026-12-30-30fps.mp4`（15.90s / 812,028 bytes）、提示区放大 `player-favorite-toast-demo-playing-2s-toast-zoom-2026-12-30-30fps.mp4`（136,383 bytes）、4×8 联系表 `player-favorite-toast-demo-playing-2s-contact-sheet.png`（1,031,991 bytes）；`measure_toast_duration.py` 同一阈值：旧 1.7s 三段完整提示 1.400 / 1.410 / 1.395s，新 2.0s 为 1.699 / 1.750 / 1.678s（同口径 +约 0.29–0.34s，对应 +300ms；阈值会漏掉淡入淡出最淡部分，测得区间比总时长短约 0.3s）。精确值仍以 `FavoriteToastTiming` + 单测为准；旧 1.7s 暂停态 / 播放态录屏保留为历史。
 - **产物**：APK `_work/apk/fnmusictv-0.1.2-favorite-toast-2s-2026-12-30.apk`（**24,510,179 bytes**，SHA-256 `91dae9b740bfd7c71169eeec96bacefcf2df156898e205c7e98fc0cd9f01adab`，release / 0.1.2 / versionCode 3；含 `0c25267` + 既有全部已提交改动；已装电视 + AOT `arm: [status=speed]`，设备内 `base.apk` SHA 一致）；上一测试包 `fnmusictv-0.1.2-favorite-toast-2026-12-30.apk`（44.63，`416388ee…e3f9`）已被取代；正式包仍 0.1.2 / ui80。
 - **证据**：`_work/player-favorite-toast-2026-12-30/verify/`（`README.md` 顶部当前版本说明、`device-verify-2s-2026-12-30.md`、`measure-duration-results.txt`、`player-favorite-toast-demo-notes.md` 2 秒版段落、`wrap-up-2s.txt`、`shots/62-home-wrap-after-2s.png`）；`收藏提示演示视频/` 已替换为 2 秒版。
-- **收尾 / 状态**：电视已收尾（主页默认顶部、`STREAM_MUSIC=0`、`http_proxy=:0`、`stay_on_while_plugged_in=0`、`mWakefulness=Asleep`，base.apk SHA 与 2s 包一致、AOT speed；原曲《Hong Kong (feat. 王菲季候風)》仍已收藏）。**用户 21:52 左右说「改完不用测了，我到家了，我来测试」**：用户将自测，此后未再上机测试、未写用户已验证通过；我们此前已完成本地安装、2 秒版录屏与时长对照。本地提交 `0c25267`（代码）+ 文档本轮同步，**未 push、未发版**；qa-device 44.63 补充、design-spec 仍 v34（v34 补充）、交接 `handoff-session-player-favorite-toast-2s-2026-12-30.md`。
+- **收尾 / 状态**：电视已收尾（主页默认顶部、`STREAM_MUSIC=0`、`http_proxy=:0`、`stay_on_while_plugged_in=0`、`mWakefulness=Asleep`，base.apk SHA 与 2s 包一致、AOT speed；原曲《Hong Kong (feat. 王菲季候風)》仍已收藏）。**用户 21:52 左右说「改完不用测了，我到家了，我来测试」**：用户将自测，此后未再上机测试、未写用户已验证通过；我们此前已完成本地安装、2 秒版录屏与时长对照。本地提交 `0c25267`（代码）+ 文档本轮同步，**未 push、未发版**；qa-device 44.63 补充、design-spec 仍 v34（v34 补充）、交接 `handoff-session-player-favorite-toast-2s-2026-12-30.md`。**后续 `bb7a66d` 已将时长改为 3 秒（`TOTAL_MS` 3000 / `HOLD_MS` 2500），见顶部 44.64 条目与最新测试包；本条 2 秒记录保留为历史。**
 
 ## [未发布] — 2026-12-30 · 播放页 / 队列页收藏右上角提示（`1647e7b`，44.63）
 
