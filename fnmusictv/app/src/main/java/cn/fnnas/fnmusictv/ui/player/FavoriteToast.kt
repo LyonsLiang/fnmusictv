@@ -57,7 +57,7 @@ import kotlinx.coroutines.flow.collectLatest
  *
  * - 只做提示卡；底部收藏圆钮的星标切换、聚焦白底、焦点链一律不动。
  * - 成功：实心星；取消收藏：划线星；接口失败回滚：划线星 + 失败文案。
- * - 原位淡入淡出，默认从开始淡入到完全消失共 2 秒（见 [FavoriteToastTiming]，改时间只改这里）。
+ * - 原位淡入淡出，默认从开始淡入到完全消失共 3 秒（见 [FavoriteToastTiming]，改时间只改这里）。
  * - 显示期间再来新提示：旧提示 120ms 快速淡出，完全消失后新提示才开始淡入。
  */
 enum class FavoriteToastKind(
@@ -95,12 +95,12 @@ data class FavoriteToast(val kind: FavoriteToastKind, val id: Long)
 /**
  * 提示卡时长（ms）的唯一入口，调时间改这里即可。
  *
- * 默认：淡入 200 + 停留 1500 + 淡出 300 = 总共 2000。
+ * 默认：淡入 200 + 停留 2500 + 淡出 300 = 总共 3000。
  * 被新提示顶替时旧提示的快速退场单独用 [REPLACE_OUT_MS]。
  */
 object FavoriteToastTiming {
     /** 从开始淡入到完全消失的总时长。 */
-    const val TOTAL_MS = 2000
+    const val TOTAL_MS = 3000
     const val FADE_IN_MS = 200
     const val FADE_OUT_MS = 300
     /** 旧提示被新提示替换时的加速淡出时长。 */
@@ -217,7 +217,7 @@ fun PlayerFavoriteToastHost(
 
 /**
  * 完全显示后的停留：按 Compose 帧时钟计时，和淡入淡出用同一条动画时钟。
- * （不用 delay：Robolectric 下 Looper 时钟与 Compose 测试时钟会漂移，单测难以精确断言 2s。）
+ * （不用 delay：Robolectric 下 Looper 时钟与 Compose 测试时钟会漂移，单测难以精确断言 3s。）
  */
 private suspend fun awaitFrames(durationMs: Int) {
     if (durationMs <= 0) return
