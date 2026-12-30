@@ -2772,6 +2772,9 @@ adb -s 192.168.6.182:5555 shell "pidof com.miui.hybrid.tv; dumpsys window window
 
 **用户口径**：见 `.dsh-handoff/impl-player-playback-modes-queue-bar-2026-12-30.md` §1（2026-12-30 17:2x 逐条确认）：播放模式三选一互斥、默认列表循环、每次冷启动重置；播放页圆钮行 6 个（翻译 / 随机播放 / 列表循环 / 单曲循环 / 收藏 / 音频增益）；队列页显示同一套底部控制栏（翻译渐隐、5 圆钮），播放中 5s 自动收起、暂停常显；队列页焦点只在控制栏（初始队列按钮；↑→随机；圆钮↓→队列按钮；歌词灰且不可聚焦、进度条不可聚焦）；封面层 ←/→ 只移焦点、OK 确认、↓ 唤出控制栏（焦点随机）、返回直接回播放页；随机 = 当前曲固定第 1 位 + 其余打乱、切回恢复原顺序、随机末首播完停止；点已亮模式无反应；专辑页随机按钮统一；不补简介、不做 ∞ 与 "…"、不持久化模式。
 
+> 返工手册（需求全量 / 实现地图与行号 / 关键代码 / 行为矩阵 / 验收步骤 / 返工场景 / 测试与环境坑）：`.dsh-handoff/rework-player-play-modes-2026-12-30.md`。
+
+
 **改动**（提交 `ffcb595`，13 文件 +1592/−210；未 push、未发版）：
 - `player/PlayerController.kt`：新增 `enum class PlayMode { ListLoop, SingleLoop, Shuffle }`（默认 `ListLoop`）；`setPlayMode` 同模式 no-op；随机把队列重排为 `[当前曲] + 其余打乱`，用 ExoPlayer `moveMediaItems` 原地重排（当前曲不中断、播放位置不变）、`repeatMode=OFF`；切回列表 / 单曲恢复 `originalQueue` 原顺序、当前曲回原位置，并设 `ALL` / `ONE`；`playQueue(..., mode=)` 支持指定 / 继承模式；`repeatMode` / `shuffle` / `toggleShuffle` / `cycleRepeat` / `RepeatMode` 已删除。
 - `ui/player/PlayerChrome.kt`：6 圆钮（位置 1300/1394/1488/1582/1676/1770、y=797..867、70px、间距 24）；模式点亮 31% 白圆底 + 白图标、未点亮 8%；队列页翻译渐隐 220ms（右对齐，其余 5 圆钮位置不动）；队列页队列 tab 当前页 31% 泡泡、歌词 tab 灰（图标白 30%）且不可聚焦、进度条不可聚焦；`lastCircle` 记住最后一颗圆钮，队列按钮 ↑ 回到它，进入队列页重置为随机。

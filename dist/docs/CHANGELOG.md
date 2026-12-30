@@ -23,7 +23,7 @@
 - **产物**：APK `_work/apk/fnmusictv-0.1.2-player-play-modes-2026-12-30.apk`（24,489,587 bytes，SHA-256 `939daf19c2ddb9802c37d603bb2f2bab26393c5c4d93f61b2f9ae09b7115acab`，release / 0.1.2 / versionCode 3；含 `ffcb595` + 既有全部已提交改动；已装电视 + AOT `arm: [status=speed]`，设备内 `base.apk` SHA 一致；电视已收尾（回主页默认顶部、音量 0、`stay_on_while_plugged_in=0`、关屏 Asleep））；中途同名包 `ca9ebbb9…beb8` 已被最终包取代；上一测试包 `fnmusictv-0.1.2-paused-badge-icon-2026-12-30.apk`（`6928f509…7507`）已被取代；正式包仍 0.1.2 / ui80。
 - **已知 / 未单独复测**：① 随机的末首播完停止 / 单曲循环播完重播由 `repeatMode = OFF / ONE` 保证、单测断言，真机未等整首播完复测；② 队列页暂停时按返回仍收起控制栏（暂停只保证不自动收起）、播放页暂停按返回仍直接退出；③ 专辑页随机按钮沿用 `playQueue` 语义，当前曲在专辑内从 `00:00` 重播、不续播原进度；④ Robolectric 下 clickable-only 节点无法持有焦点，焦点链以真机为准；⑤ 队列卡片 / 标签与圆钮行遮挡不处理；⑥ 不补简介、不做 ∞ 和 "…"、不持久化模式。
 - **证据**：`_work/player-play-modes-2026-12-30/verify/`（`device-verify-2026-12-30.md`、`focus-measurements.txt`、`measure_player_modes.py`、关键截图 `08/20/40/49/59/60/61/70/71/72/73/74/77b/78b/79b/90/91/99/101/104/105`、`compare-icons-8x.png`、`montage-*.png`、录屏与 `offline-*.png` 6 张）。
-- **状态**：本地提交 `ffcb595`（代码，上一条文档提交 `9ff1a35`）+ `21a6cdb`（44.62 文档同步），**未 push、未发版**；正式包仍 0.1.2 / ui80；qa-device 44.62、design-spec v33 / §8、交接 `handoff-session-player-play-modes-2026-12-30.md`；证据索引 `_work/player-play-modes-2026-12-30/verify/README.md`、录屏说明 `player-play-modes-demo-notes.md`。
+- **状态**：本地提交 `ffcb595`（代码，上一条文档提交 `9ff1a35`）+ `21a6cdb`（44.62 文档同步），**未 push、未发版**；正式包仍 0.1.2 / ui80；qa-device 44.62、design-spec v33 / §8、交接 `handoff-session-player-play-modes-2026-12-30.md`；证据索引 `_work/player-play-modes-2026-12-30/verify/README.md`、录屏说明 `player-play-modes-demo-notes.md`；**返工手册** `.dsh-handoff/rework-player-play-modes-2026-12-30.md`（需求 + 实现地图 + 行为矩阵 + 验收 + 返工场景）。
 
 ## [未发布] — 2026-12-30 · 暂停图标预烘焙（消除运行时缩放发糊，`180e718`，44.61 补充）
 
