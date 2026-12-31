@@ -1,5 +1,19 @@
 # 变更记录
 
+## [未发布] — 2026-12-31 · 歌手页无代表专辑时第二行第一首 ↑ 回第一行第一首（`20860cd`，44.70）
+
+- **用户反馈 / 需求**（2026-12-31）：没有「代表专辑」的歌手页（如 TWICE），焦点从「专辑」行第一张卡按 ↑ 回不到「歌曲排行」第一行第一首，而是在专辑行第一张卡与第二行第一首之间循环；按用户确认的方案 A 修复（无代表专辑时第二行第一首 ↑ 回同列第一行第一首；有代表专辑仍保持 7→8）。
+- **根因**：`ArtistScreen.kt` 旧实现 `nextSectionFocus = featuredFirstFocus ?: albumFirstFocus`（约 L314）同时用于「第二行 ↓ 进下一段」与「第二行第一首 ↑」；无代表专辑时该值退化为 `albumFirstFocus`，而专辑卡默认几何 ↑ 又取到正上方的第二行第一首，形成「专辑行第一张 ↔ 第二行第一首」两步循环，从底部按 ↑ 永远回不到第一行第一首（TWICE 真机实测）。
+- **修法**（提交 `20860cd` `fix: 歌手页无代表专辑时第二行第一首↑回第一行第一首（打破专辑首卡↔第二行第一首循环，44.70）`，1 文件 +20/−6：`fnmusictv/app/src/main/java/cn/fnnas/fnmusictv/ui/screens/ArtistScreen.kt`；父提交 `25a6385`）：
+  - 新增 `secondRowUpFocus = featuredFirstFocus ?: songFirstFocus`（约 L320）：有代表专辑仍回代表专辑第一张（参考 7→8）；无代表专辑回同列第一行第一首。
+  - `RankGrid` 的 `secondRowFocus` 参数拆为 `secondRowUpFocus`（仅第二行第一首 ↑）与 `nextSectionFocus`（第二行 ↓ 用，值不变，仍为 `featuredFirstFocus ?: albumFirstFocus`）；调用点约 L500，参数约 L611–612，up / down 分支约 L674–688。
+  - 列 0 第二行 ↑ 仍带 `?: top` 同列兜底；专辑行 ↑ 仍走默认几何，不新增显式链接；未改几何 / 其他焦点链。
+- **单测**：全量 **257 例 = 255 通过 + 2 跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`）+ 0 失败 / 0 错误（**46 个测试类**；`:app:testDebugUnitTest`）；**无新增单测**（Robolectric 下 clickable-only 焦点树不可驱动，项目既有口径如此；`ArtistPageLayoutTest` 5/5 通过）；日志 `_work/artist-no-featured-nav-fix-2026-12-31/verify/unit-test.log`。
+- **产物**：APK `_work/apk/fnmusictv-0.1.2-artist-up-loop-fix-2026-12-31.apk`（**24,526,563 bytes**，SHA-256 `657fe3c914beb7018d2b522eec116833550c5dcfc821131a45961f22773930e6`，release / 0.1.2 / versionCode 3；`zipalign -c -v 4` 通过、`apksigner verify` v2/v3 通过，证书 SHA-256 `e4ac308ce968461c38ece01ae49fc1aa2260cc100fd4b9cb6eb9418e4db92e12`；已装电视 `192.168.6.182:5555` 并 AOT `arm: [status=speed]`；安装前设备内为 44.69 包 `b67f2853…b79`，安装后设备内 `base.apk` SHA 与本包一致；冷启动 TotalTime 1214ms，启动前设备内为 TWICE 页、冷启动后停在首页 `00-launched.png`）；上一测试包 `_work/apk/fnmusictv-0.1.2-artist-splash-fix-2026-12-31.apk`（`b67f2853…b79`，44.69）被本包取代；正式包仍 0.1.2 / ui80。
+- **真机 / 证据**（2026-12-31，电视 `192.168.6.182:5555`，1920×1080）：**TWICE（无代表专辑）**——从播放圆钮默认焦点：↓ 第一行第一首「Breakthrough」→ ↓ 第二行第一首「21:29」→ ↓ 专辑行第一张「BETWEEN 1&2」→ ↑ 回「21:29」→ **↑ 到「Breakthrough」**（修复前会回到专辑行第一张）→ ↑ 到播放圆钮，循环打破。其他列回归：第二行「Trick It」↑→同列「Love Foolish」；专辑行第四张「More & More - EP」↑→第二行第三列「Rainbow」，均与修复前帧逐字节一致。专辑详情返回路径回归：焦点在「21:29」→ ↓ 专辑第一张 → OK 进专辑页 → 返回，焦点精确回到专辑第一张 → ↑「21:29」→ ↑「Breakthrough」，均与修复前对应帧逐字节一致。最终画面已恢复到 TWICE 页「21:29」焦点（`32` / `38`），与测试前 `00-current.png` 逐字节一致。**陶喆（有代表专辑）回归**：播放 → ↓ 第一行第一首「月亮代表谁的心」→ ↓ 第二行第一首「今天晚间新闻」→ ↓ 代表专辑左卡《黑色柳丁》→ → 右卡《I'm O.K.》→ ↓ 专辑行第一张 → ↑ 代表专辑左卡 → ↑ 第一行第一首「月亮代表谁的心」→ ↑ 播放；另验 7→8（第二行第一首 ↑→代表专辑左卡，与下到左卡同帧）与 6→7（右卡 ↑→第二行第一首），均正常。证据 `_work/artist-no-featured-nav-fix-2026-12-31/verify/`（`README.md`、`00-launched.png`、`05-twice-artist.png`、`06…11` 上下序列、`12…16` 其他列 / 专辑行回归、`20…30` 陶喆回归、`33…37` 专辑详情返回回归、`32-final-twice-2129.png` / `38-final-twice-2129.png`、`unit-test.log`、`assemble-release.log`、`install.log`、`aot.log`、`apk-sha256.txt`、`apk-verify.txt`、`zipalign-check.txt`、`device-apk-sha256.txt`、`pre-install.txt` 等）；复现记录 `_work/artist-no-featured-nav-2026-12-31/README.md`（13 张截图）；两个目录均不入库。
+- **已知边界**：**无新增单测**（Robolectric 下 clickable-only 焦点树不可驱动，项目既有口径如此；`ArtistPageLayoutTest` 5/5 通过）；未改几何 / 其他焦点链 / 有代表专辑路径（4→5 / 6→7 / 7→8 / 8→9 / 9→8 / 左卡 ↑→第一行第一首保持）；7→8 仍依赖 featured row 已组合（既有前提，与 4→5 相同，本次未改变）；本轮之前 44.69 的未验证项 / 边界保持不变（详情慢 / 失败 / 5s 兜底、过渡中双击回顶栏 / 进播放页、播放页「查看歌手」入口）；**本轮尚无用户验收记录**。
+- **状态**：代码 `20860cd`（父提交 `25a6385`；本地 main，**未 push、未发版**）；文档本轮同步（7 源 + 7 dist）；qa-device 44.70、design-spec v41；交接 `handoff-session-artist-no-featured-upfix-2026-12-31.md`；证据 `_work/artist-no-featured-nav-fix-2026-12-31/verify/`。
+
 ## [未发布] — 2026-12-31 · 进入歌手页过渡页（`ac142b4`，44.69）
 
 - **需求 / 口径**（2026-12-31）：进入歌手页增加与专辑页同款的过渡页——先铺一屏**实心取色底** + 居中 **72sp 白字**歌手名，标题 260ms 淡入、最短展示 1000ms、等详情就绪（最多 5s 兜底）、标题 1.00–1.50s 淡出、背景 1.25–1.60s 淡出；纯展示、不消费按键；过渡期间离开该歌手页立即清除。
