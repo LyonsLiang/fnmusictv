@@ -184,13 +184,19 @@ class FocusBottomShadowTest {
     @Test
     fun gainExpandedFocusHasNoShadow() {
         val bitmap = focusBar(PlayerControlPreviewFocus.Gain, expanded = true)
+        // 确认展开胶囊确实渲染（底部填充 #F5F2EC）；展开态聚焦除阴影外没有别的视觉差异。
+        assertTrue("expanded gain capsule should be rendered", lum(bitmap, 1778, 832) > 230f)
         // 展开胶囊底边 y=867：下方不应再有长尾。
         for (y in intArrayOf(868, 872, 880, 890, 895)) {
             val a = alphaAt(bitmap, 1805, y)
             assertTrue("expanded gain shadow at y=$y should be gone (alpha=$a)", a < 0.012f)
         }
-        // 胶囊顶 y=633：上方不应有顶光晕；右侧不应有侧光晕。
-        assertTrue("expanded gain top halo should be gone", alphaAt(bitmap, 1805, 625) < 0.012f)
+        // 胶囊顶 y=633：旧实现的顶光晕实测在 y≈628..632（最大 α≈0.053，y=625 仅 0.010 抓不到），
+        // 所以回归点取 629/630/632；右侧同样不应有侧光晕。
+        for (y in intArrayOf(629, 630, 632)) {
+            val a = alphaAt(bitmap, 1805, y)
+            assertTrue("expanded gain top halo at y=$y should be gone (alpha=$a)", a < 0.012f)
+        }
         assertTrue("expanded gain side halo should be gone", alphaAt(bitmap, 1845, 750) < 0.012f)
     }
 
