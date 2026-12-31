@@ -128,6 +128,8 @@ fun PlayerControlBar(
      * 播放页传什么都不生效（up 仍是 Cancel）；每次进入队列页由 PlayerScreen 的 browseIndex 决定落点。
      */
     queueCoverFocus: FocusRequester,
+    /** 信息卡打开、控制栏正在退场时（120ms）为 true：期间命中控制栏节点的按键一律吞掉。 */
+    infoOpeningGuard: Boolean = false,
     onInteraction: () -> Unit,
     onSeekBy: (Long) -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -174,7 +176,10 @@ fun PlayerControlBar(
     Box(
         modifier
             .fillMaxWidth()
-            .height(PlayerMetrics.BAR_HEIGHT.dp),
+            .height(PlayerMetrics.BAR_HEIGHT.dp)
+            // 信息卡打开后的退场窗口：焦点若还留在「简介」/其它控制栏节点上，方向键 / OK 一律吞掉，
+            // 不让它们移动焦点或触发按钮；卡片按钮拿到焦点后本节点不在焦点路径上，不受影响。
+            .onPreviewKeyEvent { infoOpeningGuard },
     ) {
         Box(Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = PlayerMetrics.BAR_PADDING_H.dp)) {
             // 圆钮列：译文 / 随机播放 / 列表循环 / 单曲循环 / 收藏 / 音频增益（竖胶囊）。

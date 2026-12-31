@@ -373,6 +373,8 @@ class PlayerInfoUiTest {
     @Test
     fun cardIgnoresNonInfoKeysWhileOpen() {
         // §0.9：卡片打开期间只响应 ↑↓OKBack；←/→ 不切歌/快进快退、OK 不播放/暂停。
+        // 注：Robolectric 下卡片按钮（clickable-only）持不了焦，这个用例实际走的是「卡片按钮聚焦失败 →
+        // 根节点兜底」路径，验证的是根守卫（toggles/seeks 均 0）；真机上焦点在卡片按钮的路径由遥控器验收。
         setPlayer(isPlaying = true)
         advance(600)
         openInfo()
@@ -385,6 +387,49 @@ class PlayerInfoUiTest {
         assertEquals("卡片打开时 OK 不应播放/暂停", 0, toggles)
         card().assertIsDisplayed()
         chromeNode().assertDoesNotExist()
+        assertEquals(0, closeClicks)
+    }
+
+    @Test
+    fun immediateArrowKeysAfterOpeningDoNotLeakIntoExitingBar() {
+        // m1 回归：打开卡片后控制栏还有 120ms 退场窗口；此时焦点仍在根节点，根 focusProperties 不能
+        // 指进退场中的进度条 / 歌词 / 翻译，否则紧接着的方向键会把焦点带走并触发 seek / 切歌词。
+        setPlayer(isPlaying = true)
+        advance(600)
+        introNode().performClick()
+        advance(40) // 仍在 120ms 退场窗口内
+        rule.onRoot().performKeyInput { pressKey(Key.DirectionRight, 0L) }
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+        rule.onRoot().performKeyInput { pressKey(Key.DirectionRight, 0L) }
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+        rule.onRoot().performKeyInput { pressKey(Key.DirectionCenter, 0L) }
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+
+        assertEquals("卡片打开瞬间的 ←/→ 不应落到退场控制栏并触发快进快退", 0, seeks)
+        assertEquals("卡片打开瞬间的 OK 不应触发播放/暂停", 0, toggles)
+        card().assertIsDisplayed()
+    }
+
+    @Test
+    fun lateClickDuringCardExitIsIgnored() {
+        // m2 回归：Back 关卡片后 180ms 退场期间旧按钮仍挂着；迟到的点击不能触发跳转。
+        setPlayer(isPlaying = true)
+        advance(600)
+        openInfo()
+
+        rule.onRoot().performKeyInput { pressKey(Key.Back, 0L) }
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+        advance(40) // 卡片退场 180ms 内
+        albumButton().performClick()
+        advance(400)
+
+        assertEquals("退场窗口内旧「前往专辑」的迟到点击不应触发跳转", 0, albumClicks)
+        card().assertDoesNotExist()
+        chromeNode().assertIsDisplayed()
         assertEquals(0, closeClicks)
     }
 
@@ -474,8 +519,11 @@ class PlayerInfoUiTest {
 
     @Test
     fun infoInitiallyVisibleShowsCardOnFirstFrameAndBackReturnsToChrome() {
+        // AppRoot 恒传 chromeInitiallyVisible=false：恢复态必须靠 controlsVisible = chrome || infoInitiallyVisible
+        // 保持控制栏「已显示」，否则关卡片后控制栏回不来（m2 回归）。
         setPlayer(
             isPlaying = true,
+            chromeInitiallyVisible = false,
             infoInitiallyVisible = true,
             infoInitialFocus = PlayerInfoTarget.Album,
         )

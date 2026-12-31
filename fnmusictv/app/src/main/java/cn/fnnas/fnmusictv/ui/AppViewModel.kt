@@ -1072,6 +1072,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun openAlbumFromInfo(guid: String) {
         if (guid.isBlank()) return
+        // 连点两次（或同一帧重复回调）：第一次已经把当前页开成目标专辑并记下返回上下文；
+        // 第二次直接忽略，避免多压一层同 guid 栈（否则关播放页会先落到重复的专辑页，而不是打开简介前那一层）。
+        if (infoReturn?.target == Overlay.Album(guid) && overlay == Overlay.Album(guid)) return
         val oldOverlay = overlay
         openPlayer = false
         openAlbum(guid)
@@ -1293,6 +1296,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun openArtistFromInfo(guid: String) {
         if (guid.isBlank()) return
+        // 与 openAlbumFromInfo 同一幂等保护：连点两次不重复压栈。
+        if (infoReturn?.target == Overlay.Artist(guid) && overlay == Overlay.Artist(guid)) return
         val oldOverlay = overlay
         openPlayer = false
         openArtist(guid)
@@ -1511,7 +1516,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val info = infoReturn
         if (info != null && overlay == info.target && detailBackStack.size == info.depth) {
             infoReturn = null
-            overlay = detailBackStack.removeLastOrNull()
+            // 弹掉目标页这层；上一级用记录下来的 overlay（与栈顶一致，但不依赖栈状态）。
+            detailBackStack.removeLastOrNull()
+            overlay = info.overlay
             nav = navOf(overlay)
             albumSplash = null
             artistSplash = null

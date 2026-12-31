@@ -120,6 +120,47 @@ class PlayerInfoViewModelTest {
         }
     }
 
+    @Test
+    fun doubleOpenAlbumFromInfoIsIdempotent() {
+        // 连点两次「前往专辑」（同一帧重复回调）：不能多压一层同 guid 栈；
+        // 否则返回后关播放页会先落到重复的专辑页，而不是打开简介前那一层。
+        withVm { vm ->
+            vm.play(listOf(MockData.tracks.first()))
+            vm.openAlbumFromInfo("album-1")
+            vm.openAlbumFromInfo("album-1")
+            assertEquals(Overlay.Album("album-1"), vm.overlay)
+            assertFalse(vm.openPlayer)
+
+            vm.back()
+            assertTrue("返回应回到播放页", vm.openPlayer)
+            assertEquals(PlayerInfoRestore(PlayerInfoTarget.Album), vm.playerInfoRestore)
+            assertNull("overlay 应还原成打开简介前那一层（null），不能是重复的专辑页", vm.overlay)
+
+            // 模拟关闭播放页：露出的仍是打开简介前那一层（首页）。
+            vm.openPlayer = false
+            assertNull(vm.overlay)
+        }
+    }
+
+    @Test
+    fun doubleOpenArtistFromInfoIsIdempotent() {
+        withVm { vm ->
+            vm.play(listOf(MockData.tracks.first()))
+            vm.openArtistFromInfo("artist-1")
+            vm.openArtistFromInfo("artist-1")
+            assertEquals(Overlay.Artist("artist-1"), vm.overlay)
+            assertFalse(vm.openPlayer)
+
+            vm.back()
+            assertTrue(vm.openPlayer)
+            assertEquals(PlayerInfoRestore(PlayerInfoTarget.Artist), vm.playerInfoRestore)
+            assertNull("overlay 应还原成打开简介前那一层（null），不能是重复的艺人页", vm.overlay)
+
+            vm.openPlayer = false
+            assertNull(vm.overlay)
+        }
+    }
+
     // ── 2) 嵌套层级 ────────────────────────────────────────────────────────────────────────────
 
     @Test

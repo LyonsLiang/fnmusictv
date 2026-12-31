@@ -773,9 +773,11 @@ private fun PlayerScreenContent(
                 // 控制条展开后焦点仍在根节点：圆钮行在上、胶囊在下。
                 // 上 → 翻译（最左圆钮），下 → 底部歌词开关（胶囊左侧）。
                 // 队列页里翻译按钮已渐隐，根节点上方向不指向它。
-                up = if (coverFlowVisible) FocusRequester.Cancel else translationFocus
-                down = lyricsFocus
-                right = progressFocus
+                // 信息卡打开期间（含控制栏 120ms 退场窗口、两按钮都禁用时）：根节点不把焦点
+                // 送进正在退场的控制栏，避免方向键把焦点带到进度条 / 歌词 / 翻译上。
+                up = if (infoVisible || coverFlowVisible) FocusRequester.Cancel else translationFocus
+                down = if (infoVisible) FocusRequester.Cancel else lyricsFocus
+                right = if (infoVisible) FocusRequester.Cancel else progressFocus
                 left = FocusRequester.Cancel
             }
             .onPreviewKeyEvent { event ->
@@ -995,6 +997,9 @@ private fun PlayerScreenContent(
                 queueFocus = queueFocus,
                 introFocus = introFocus,
                 queueCoverFocus = coverRowFocus,
+                // 信息卡打开时控制栏正在退场（120ms）：期间吞掉落在控制栏节点上的按键，
+                // 防止打开卡片瞬间焦点还停在「简介」/退场控件上时被方向键带走或触发点击。
+                infoOpeningGuard = infoVisible,
                 onInteraction = { interactionEpoch++ },
                 onSeekBy = { delta ->
                     callbacks.onSeekBy(delta)
