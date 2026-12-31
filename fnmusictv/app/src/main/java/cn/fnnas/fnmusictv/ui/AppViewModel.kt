@@ -120,6 +120,24 @@ data class AlbumSplash(
     val shownAtMs: Long,
 )
 
+/**
+ * 打开歌手页时的全屏过渡页状态（见 `ui/screens/ArtistSplash.kt`），与 [AlbumSplash] 完全对称：
+ * - [guid]：正在打开的歌手；只有正向进入（[AppViewModel.openArtist]）才会置位，
+ *   返回栈恢复歌手页、播放页返回都不会经过这里；
+ * - [title]：居中显示的歌手名，先同步从手头的歌手摘要里取（取不到为空串，只铺底色，不阻塞打开），
+ *   只从摘要取、不从详情回填；
+ * - [tint]：歌手过渡页的整屏底色，由歌手写真经 `ArtworkTone.albumBackdropColor` 取色（保留色相压暗），
+ *   后台取到后回填；null 时过渡页退回 `ArtworkTone.AlbumBackdropFallback`；
+ * - [shownAtMs]：置位时刻（`uptimeMillis`，单调时钟，不受系统时间调整影响），
+ *   用来保证标题至少显示 1s、详情 5s 未就绪时兜底消失。
+ */
+data class ArtistSplash(
+    val guid: String,
+    val title: String,
+    val tint: Color?,
+    val shownAtMs: Long,
+)
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val repo = MusicRepo()
@@ -186,8 +204,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** 专辑过渡页状态（见 [AlbumSplash]）；null = 不显示，由 `AlbumSplash` 组合项在就绪 / 超时后清除。 */
     var albumSplash by mutableStateOf<AlbumSplash?>(null)
         private set
+    /** 歌手过渡页状态（见 [ArtistSplash]）；null = 不显示，由 `ArtistSplash` 组合项在就绪 / 超时后清除。 */
+    var artistSplash by mutableStateOf<ArtistSplash?>(null)
+        private set
     var artistDetail by mutableStateOf<ArtistDetail?>(null)
         private set
+    /**
+     * 歌手详情请求序号：只采纳最新一次 openArtist 的详情，防止 A 的慢请求在 B 已打开后
+     * 迟到回写，覆盖 B 的详情；否则 B 的过渡页会一直等不到「详情就绪」而卡到 5s 兜底。
+     */
+    private var artistDetailRequest = 0
     var playlistDetail by mutableStateOf<PlaylistDetail?>(null)
         private set
     var detailLoading by mutableStateOf(false)
@@ -1130,15 +1156,84 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         openDetail(Overlay.Artist(guid))
         artistDetail = null
         detailLoading = true
+        // —— 过渡页（2026-12-31）：与 openAlbum 对称，从列表点开歌手时先铺一屏实心主题色 + 居中歌手名，
+        // 详情加载完再切入。标题 / 写真 id 必须同步拿到，所以从手头已有的歌手摘要里按 guid 查（不同入口来源不同）。
+        val summary = artistSummary(guid)
+        val splash = ArtistSplash(
+            guid = guid,
+            title = summary?.name.orEmpty(),
+            tint = null,
+            shownAtMs = SystemClock.uptimeMillis(),
+        )
+        artistSplash = splash
+        // 取色放后台：与专辑过渡页同一套（FnHttp.coverUrl + CoverLoader.load + ArtworkTone.albumBackdropColor），
+        // 用同样的 1000px 取图 / 740 解码与同一个取色函数（也共用 CoverLoader 缓存键）；
+        // 歌手页背景是整屏写真、不是取色底，这里只保证过渡页自身的取色口径与专辑页一致。
+        var tintSeq = 0
+        fun requestSplashTint(coverId: String?) {
+            if (coverId.isNullOrBlank()) return
+            val seq = ++tintSeq
+            viewModelScope.launch {
+                val tint = runCatching {
+                    val bitmap = CoverLoader.load(
+                        FnHttp.coverUrl(coverId, AlbumMetrics.COVER_URL_SIZE),
+                        AlbumMetrics.COVER_TARGET_PX,
+                    )
+                    // 取色要缩放 + 逐像素统计，放 Default 线程，别占主线程。
+                    bitmap?.let { withContext(Dispatchers.Default) { ArtworkTone.albumBackdropColor(it) } }
+                }.getOrNull()
+                // 只在仍是同一次打开、且这是最新一次取色请求时回填：期间用户可能已经返回或重新点了
+                // 别的歌手，过期结果不能覆盖新过渡页（同 guid 重新打开时 shownAtMs 不同，同样视为过期）。
+                val current = artistSplash
+                if (seq == tintSeq && tint != null && current != null &&
+                    current.guid == guid && current.shownAtMs == splash.shownAtMs
+                ) {
+                    artistSplash = current.copy(tint = tint)
+                }
+            }
+        }
+        requestSplashTint(summary?.coverId)
+        val detailRequest = ++artistDetailRequest
         viewModelScope.launch {
             runCatching { repo.artist(guid) }
-                .onSuccess { artistDetail = ArtistDetail(it.first, it.second, it.third) }
-                .onFailure {
-                    toast = it.message
+                .onSuccess {
+                    if (detailRequest != artistDetailRequest) return@onSuccess
+                    artistDetail = ArtistDetail(it.first, it.second, it.third)
+                    // 摘要里写真 id 和详情不一致 / 摘要里没有写真时，用详情写真再取一次，最终仍与详情页一致。
+                    if (it.first?.coverId != summary?.coverId) requestSplashTint(it.first?.coverId)
                 }
-            detailLoading = false
+                .onFailure {
+                    if (detailRequest == artistDetailRequest) toast = it.message
+                }
+            if (detailRequest == artistDetailRequest) detailLoading = false
         }
     }
+
+    /**
+     * 收起歌手过渡页：只清「当前这位」。否则先点 A 再点 B 时，A 的计时器 / 取色结果会把 B 的过渡页清掉或改色。
+     */
+    fun dismissArtistSplash(guid: String) {
+        if (artistSplash?.guid == guid) artistSplash = null
+    }
+
+    /**
+     * 找歌手摘要（名字 + 写真 id）给过渡页用。打开入口不同，手头的列表也不同：
+     * 资料库 / 搜索 / 首页 hero 卡携带的歌手 / 当前专辑详情 / 当前播放曲目；专辑列表里的 artists 兜底；
+     * 逐个查，查不到返回 null（这时过渡页只铺底色、不显示标题；详情回来后正常显示歌手页）。
+     * 注：[artistDetail] 在 [openArtist] 一开始就被清空，这里不再查它。
+     */
+    private fun artistSummary(guid: String): cn.fnnas.fnmusictv.data.Artist? =
+        libraryArtists.firstOrNull { it.guid == guid }
+            ?: searchArtists.firstOrNull { it.guid == guid }
+            ?: home?.heroCards?.firstNotNullOfOrNull {
+                (it.action as? cn.fnnas.fnmusictv.data.HeroAction.OpenArtist)?.artist?.takeIf { a -> a.guid == guid }
+            }
+            ?: albumDetail?.album?.artists?.firstOrNull { it.guid == guid }
+            ?: player.current?.artists?.firstOrNull { it.guid == guid }
+            // 兜底：专辑列表里的艺人（sequence + flatMap，避免为一次查找把所有专辑的艺人列表都拼出来）。
+            ?: libraryRecentAlbums.asSequence().flatMap { it.artists.asSequence() }.firstOrNull { it.guid == guid }
+            ?: libraryAlbums.asSequence().flatMap { it.artists.asSequence() }.firstOrNull { it.guid == guid }
+            ?: searchAlbums.asSequence().flatMap { it.artists.asSequence() }.firstOrNull { it.guid == guid }
 
     fun openPlaylist(guid: String) {
         openDetail(Overlay.Playlist(guid))

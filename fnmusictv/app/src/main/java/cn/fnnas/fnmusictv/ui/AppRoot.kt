@@ -46,6 +46,7 @@ import cn.fnnas.fnmusictv.ui.components.StretchedText
 import cn.fnnas.fnmusictv.ui.screens.AlbumScreen
 import cn.fnnas.fnmusictv.ui.screens.AlbumSplash
 import cn.fnnas.fnmusictv.ui.screens.ArtistScreen
+import cn.fnnas.fnmusictv.ui.screens.ArtistSplash
 import cn.fnnas.fnmusictv.ui.screens.HomeScreen
 import cn.fnnas.fnmusictv.ui.screens.LibraryScreen
 import cn.fnnas.fnmusictv.ui.screens.LoginScreen
@@ -390,6 +391,9 @@ private fun AppRootContent(vm: AppViewModel) {
                 // 2026-12-20 对齐 Xbox：从列表点开专辑时，先全屏铺实心主题色 + 居中专辑名，详情就绪后切入
                 //（盖在页面 / 播放页 / 弹窗之上、toast 之下，加载失败提示不会被盖住）。
                 AlbumSplash(vm)
+                // 2026-12-31：进入歌手页时先全屏取色 + 居中歌手名，详情就绪后淡出；
+                // 盖在页面 / 播放页 / 弹窗之上、toast 之下（与 AlbumSplash 同层、在其后）。
+                ArtistSplash(vm)
 
                 vm.toast?.let { message ->
                     LaunchedEffect(message) {
