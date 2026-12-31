@@ -52,6 +52,7 @@ import cn.fnnas.fnmusictv.ui.AppViewModel
 import cn.fnnas.fnmusictv.ui.Overlay
 import cn.fnnas.fnmusictv.ui.PlayerReturn
 import cn.fnnas.fnmusictv.ui.components.StretchedText
+import cn.fnnas.fnmusictv.ui.components.buildCssShadowImage
 import cn.fnnas.fnmusictv.ui.theme.SfProFontFamily
 import kotlinx.coroutines.delay
 

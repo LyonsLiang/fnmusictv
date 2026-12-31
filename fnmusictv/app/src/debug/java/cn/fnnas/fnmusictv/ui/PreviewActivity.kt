@@ -19,7 +19,9 @@ import cn.fnnas.fnmusictv.player.PlayMode
 import cn.fnnas.fnmusictv.ui.components.NavTarget
 import cn.fnnas.fnmusictv.ui.player.FavoriteToast
 import cn.fnnas.fnmusictv.ui.player.FavoriteToastKind
+import cn.fnnas.fnmusictv.ui.player.PlayerControlPreviewFocus
 import cn.fnnas.fnmusictv.ui.player.PlayerInfoTarget
+import cn.fnnas.fnmusictv.ui.screens.AlbumPreviewFocus
 import cn.fnnas.fnmusictv.ui.screens.AlbumScreen
 import cn.fnnas.fnmusictv.ui.screens.ArtistScreen
 import cn.fnnas.fnmusictv.ui.screens.HomeCallbacks
@@ -68,6 +70,31 @@ class PreviewActivity : ComponentActivity() {
                             onPlay = {},
                             onShuffle = {},
                             onArtistClick = {},
+                        )
+                    }
+
+                    // 2026-12-31 焦点底部阴影：专辑页播放胶囊 / 圆钮聚焦终态（Robolectric 持焦不可靠，预览强制）。
+                    "albumfocusplay" -> {
+                        val album = MockData.home.recentAlbums.first()
+                        AlbumScreen(
+                            album = album,
+                            tracks = MockData.tracks,
+                            onPlay = {},
+                            onShuffle = {},
+                            onArtistClick = {},
+                            previewFocus = AlbumPreviewFocus.Play,
+                        )
+                    }
+
+                    "albumfocusshuffle" -> {
+                        val album = MockData.home.recentAlbums.first()
+                        AlbumScreen(
+                            album = album,
+                            tracks = MockData.tracks,
+                            onPlay = {},
+                            onShuffle = {},
+                            onArtistClick = {},
+                            previewFocus = AlbumPreviewFocus.Shuffle,
                         )
                     }
 
@@ -239,6 +266,140 @@ class PreviewActivity : ComponentActivity() {
                             onSelectQueueIndex = {},
                         ),
                         chromeInitiallyVisible = true,
+                    )
+
+                    // 2026-12-31 焦点底部阴影：播放页控制栏圆钮 / 歌词 tab / 增益展开态聚焦终态（预览强制）。
+                    "playerfocustranslation" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = MockData.tracks.first(),
+                            lyrics = MockData.lyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 1,
+                            positionMs = { 98_000L },
+                            durationMs = 245_000,
+                            isPlaying = false,
+                            playMode = PlayMode.ListLoop,
+                            gainLevel = 6,
+                        ),
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onSelectPlayMode = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                        chromeInitiallyVisible = true,
+                        controlPreviewFocus = PlayerControlPreviewFocus.Translation,
+                    )
+
+                    "playerfocuslyrics" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = MockData.tracks.first(),
+                            lyrics = MockData.lyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 1,
+                            positionMs = { 98_000L },
+                            durationMs = 245_000,
+                            isPlaying = false,
+                            playMode = PlayMode.ListLoop,
+                            gainLevel = 6,
+                        ),
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onSelectPlayMode = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                        chromeInitiallyVisible = true,
+                        controlPreviewFocus = PlayerControlPreviewFocus.Lyrics,
+                    )
+
+                    "playerfocusgain" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = MockData.tracks.first(),
+                            lyrics = MockData.lyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 1,
+                            positionMs = { 98_000L },
+                            durationMs = 245_000,
+                            isPlaying = false,
+                            playMode = PlayMode.ListLoop,
+                            gainLevel = 7,
+                        ),
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onSelectPlayMode = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                        chromeInitiallyVisible = true,
+                        gainInitiallyExpanded = true,
+                        controlPreviewFocus = PlayerControlPreviewFocus.Gain,
+                    )
+
+                    // 2026-12-31 焦点底部阴影：增益收起态聚焦终态（预览强制；常驻形态）。
+                    "playerfocusgaincollapsed" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = MockData.tracks.first(),
+                            lyrics = MockData.lyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 1,
+                            positionMs = { 98_000L },
+                            durationMs = 245_000,
+                            isPlaying = false,
+                            playMode = PlayMode.ListLoop,
+                            gainLevel = 6,
+                        ),
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onSelectPlayMode = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                        chromeInitiallyVisible = true,
+                        controlPreviewFocus = PlayerControlPreviewFocus.Gain,
+                    )
+
+                    // 2026-12-31 焦点底部阴影：简介胶囊聚焦终态（预览强制）。
+                    "playerfocusintro" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = MockData.tracks.first(),
+                            lyrics = MockData.lyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 1,
+                            positionMs = { 98_000L },
+                            durationMs = 245_000,
+                            isPlaying = false,
+                            playMode = PlayMode.ListLoop,
+                            gainLevel = 6,
+                        ),
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onSelectPlayMode = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                        chromeInitiallyVisible = true,
+                        controlPreviewFocus = PlayerControlPreviewFocus.Intro,
                     )
 
                     // 音频增益胶囊展开态截图：0 / 7 / 20 档，整根 234 高胶囊都是填充范围。
@@ -447,6 +608,33 @@ class PreviewActivity : ComponentActivity() {
                             onSelectQueueIndex = {},
                         ),
                         queueInitiallyVisible = true,
+                    )
+
+                    // 2026-12-31 焦点底部阴影：队列页控制栏「队列」tab 聚焦终态（预览强制）。
+                    "playerqueuefocus" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = MockData.tracks.getOrNull(2),
+                            lyrics = MockData.lyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 2,
+                            queueTitle = "为你精选",
+                            positionMs = { 98_000L },
+                            durationMs = 245_000,
+                            isPlaying = true,
+                            playMode = PlayMode.ListLoop,
+                        ),
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onSelectPlayMode = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                        queueInitiallyVisible = true,
+                        controlPreviewFocus = PlayerControlPreviewFocus.Queue,
                     )
 
                     // 队列页（控制栏隐藏，焦点在当前曲封面）。

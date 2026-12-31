@@ -1,9 +1,6 @@
 package cn.fnnas.fnmusictv.ui.screens
 
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RectF
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -58,11 +55,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
@@ -84,13 +79,8 @@ import cn.fnnas.fnmusictv.ui.components.PlayingWaveform
 import kotlin.math.PI
 import kotlin.math.acos
 import kotlin.math.hypot
-import kotlin.math.pow
-import kotlin.math.roundToInt
 import kotlin.math.tan
-import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.max
-import kotlin.math.min
 import cn.fnnas.fnmusictv.data.Album
 import cn.fnnas.fnmusictv.data.Cover
 import cn.fnnas.fnmusictv.data.CoverLoader
@@ -99,9 +89,15 @@ import cn.fnnas.fnmusictv.data.Track
 import cn.fnnas.fnmusictv.ui.AppViewModel
 import cn.fnnas.fnmusictv.ui.PlayerReturn
 import cn.fnnas.fnmusictv.ui.components.ArtworkTone
+import cn.fnnas.fnmusictv.ui.components.CssShadowImage
+import cn.fnnas.fnmusictv.ui.components.CssShadowLayer
 import cn.fnnas.fnmusictv.ui.components.FnIcons
+import cn.fnnas.fnmusictv.ui.components.FocusBottomShadow
 import cn.fnnas.fnmusictv.ui.components.StretchedText
 import cn.fnnas.fnmusictv.ui.components.TextLink
+import cn.fnnas.fnmusictv.ui.components.buildCssShadowImage
+import cn.fnnas.fnmusictv.ui.components.focusBottomShadow
+import cn.fnnas.fnmusictv.ui.components.rememberFocusShadow
 import cn.fnnas.fnmusictv.ui.player.PlayerFontFamily
 import cn.fnnas.fnmusictv.ui.components.isPureLatin
 import cn.fnnas.fnmusictv.ui.theme.LocalLatinFontWeight
@@ -109,6 +105,12 @@ import cn.fnnas.fnmusictv.ui.theme.SfProFontFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+
+/**
+ * 仅预览 / 截图用：强制专辑页某颗按钮显示聚焦终态（Robolectric 下 clickable-only 节点不能持焦）。
+ * 正常运行时始终为 null。
+ */
+enum class AlbumPreviewFocus { Play, Shuffle }
 
 /**
  * 专辑详情页（2026-12-20 按 Xbox 版 Apple Music 1:1 重构；同日按真机反馈 + 用户标注图修正）。
@@ -180,6 +182,8 @@ fun AlbumScreen(
     onArtistClick: (String) -> Unit,
     onOpenAlbum: (Album) -> Unit = {},
     onMore: () -> Unit = {},
+    /** 仅预览 / 截图用：强制某颗按钮显示聚焦终态（含底部阴影）；正常为 null。 */
+    previewFocus: AlbumPreviewFocus? = null,
     // 详情页由 AppRoot 直接按参数渲染、不经过 PageWithNav，拿不到 vm；播放返回快照存在 AppViewModel，
     // 这里默认从当前 Activity 取与 AppRoot 同一个实例（AppRoot 的调用点无需改动）。
     vm: AppViewModel = viewModel(),
@@ -368,6 +372,7 @@ fun AlbumScreen(
                         onShuffle = onShuffle,
                         onArtistClick = onArtistClick,
                         onMore = onMore,
+                        previewFocus = previewFocus,
                     )
                 }
                 // ② 曲目行：每首一个 109 高的 Lazy 项，行顶 = 动态首行顶 + i×109；聚焦锚点由动态首行顶推出。
@@ -554,22 +559,11 @@ internal object AlbumMetrics {
      * 收缩且不小于 0）后按 offsetY 下移；再向外扩 grow，两侧与圆角都有阴影。
      * 整层随 focusProgress 淡入淡出。
      */
-    const val TRACK_SHADOW_STEPS = 8
+    const val TRACK_SHADOW_STEPS = FocusBottomShadow.STEPS
 
-    data class CssShadowLayer(
-        val offsetY: Float,
-        val blur: Float,
-        val spread: Float,
-        val alpha: Float,
-    )
-
-    val TRACK_SHADOW_CSS_LAYERS = listOf(
-        CssShadowLayer(offsetY = 12f, blur = 16f, spread = -12f, alpha = 0.32f),
-        CssShadowLayer(offsetY = 4f, blur = 6f, spread = 0f, alpha = 0.053f),
-        CssShadowLayer(offsetY = 8f, blur = 12f, spread = 0f, alpha = 0.053f),
-        CssShadowLayer(offsetY = 16f, blur = 24f, spread = 0f, alpha = 0.053f),
-        CssShadowLayer(offsetY = 0f, blur = 9f, spread = -17f, alpha = 0.035f),
-    )
+    // 曲目胶囊与焦点按钮统一用 `FocusBottomShadow.CSS_LAYERS`（用户 2026-12-31 提供的 5 层 CSS）；
+    // 大封面另用 COVER_SHADOW_CSS_LAYERS。
+    val TRACK_SHADOW_CSS_LAYERS = FocusBottomShadow.CSS_LAYERS
 
     // 当前播放曲目序号位置的小波形：3 根竖条、更小，高度与 34sp 歌名字形高度一致（≈28）。
     // 2026-12-25 用户要求单条宽度 / 间隔与播放页一致：3→4 / 2→3（即 PlayerMetrics.TITLE_WAVE_BAR /
@@ -798,6 +792,7 @@ private fun AlbumHeader(
     onShuffle: () -> Unit,
     onArtistClick: (String) -> Unit,
     onMore: () -> Unit,
+    previewFocus: AlbumPreviewFocus? = null,
 ) {
     val headerHeight = AlbumMetrics.headerHeight(hasBio = bio != null)
     Box(
@@ -942,9 +937,16 @@ private fun AlbumHeader(
                     .height(AlbumMetrics.ACTIONS_HEIGHT.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AlbumPlayButton(onClick = onPlay, focusRequester = playFocus)
+                AlbumPlayButton(
+                    onClick = onPlay,
+                    focusRequester = playFocus,
+                    previewFocused = previewFocus == AlbumPreviewFocus.Play,
+                )
                 Spacer(Modifier.width(AlbumMetrics.ACTIONS_BUTTON_GAP.dp))
-                AlbumCircleButton(onClick = onShuffle) { color ->
+                AlbumCircleButton(
+                    onClick = onShuffle,
+                    previewFocused = previewFocus == AlbumPreviewFocus.Shuffle,
+                ) { color ->
                     AlbumVectorIcon(AlbumGlyph.Shuffle, AlbumMetrics.ACTIONS_CIRCLE_ICON.dp, color)
                 }
                 Spacer(Modifier.width(AlbumMetrics.ACTIONS_BUTTON_GAP.dp))
@@ -964,34 +966,50 @@ private fun AlbumHeader(
 /**
  * 播放胶囊 210×70：半透明白底 + 白字 30（Xbox 参考未聚焦态）；聚焦时提高白底不透明度并轻微放大，
  * 仍保持白字（与「白胶囊黑字」的曲目焦点行区分开）。
+ * 2026-12-31：聚焦时按钮下方带柔和底部投影（与顶栏 / 播放页信息卡按钮同口径）。
  */
 @Composable
 internal fun AlbumPlayButton(
     onClick: () -> Unit,
     focusRequester: FocusRequester,
     onFocused: () -> Unit = {},
+    previewFocused: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     var focused by remember { mutableStateOf(false) }
+    val active = focused || previewFocused
+    val shadowProgress = animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = tween(durationMillis = FocusBottomShadow.FADE_MS),
+        label = "albumPlayFocusShadow",
+    )
+    val shadow = rememberFocusShadow(210f, 70f, 35f)
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.04f else 1f,
+        targetValue = if (active) 1.04f else 1f,
         animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
         label = "albumPlayScale",
     )
     val background by animateColorAsState(
-        targetValue = if (focused) Color.White.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.20f),
+        targetValue = if (active) Color.White.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.20f),
         animationSpec = tween(durationMillis = 120),
         label = "albumPlayBg",
     )
+    val bg = if (previewFocused) Color.White.copy(alpha = 0.34f) else background
     Row(
         modifier = Modifier
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                // 预览直接取聚焦终态（Robolectric 不推进动画时钟）。
+                val s = if (previewFocused) 1.04f else scale
+                scaleX = s
+                scaleY = s
             }
             .size(210.dp, 70.dp)
+            .focusBottomShadow(
+                progress = { if (previewFocused) 1f else shadowProgress.value },
+                shadow = shadow,
+            )
             .clip(RoundedCornerShape(35.dp))
-            .background(background)
+            .background(bg)
             .focusRequester(focusRequester)
             .onFocusChanged {
                 focused = it.isFocused
@@ -1190,29 +1208,47 @@ private fun roundedPolygonPath(vertices: List<Offset>, radii: List<Float>): Path
 internal fun AlbumCircleButton(
     onClick: () -> Unit,
     onFocused: () -> Unit = {},
+    previewFocused: Boolean = false,
     content: @Composable (Color) -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     var focused by remember { mutableStateOf(false) }
+    val active = focused || previewFocused
+    val shadowProgress = animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = tween(durationMillis = FocusBottomShadow.FADE_MS),
+        label = "albumCircleFocusShadow",
+    )
+    val shadow = rememberFocusShadow(
+        AlbumMetrics.ACTIONS_CIRCLE_SIZE.toFloat(),
+        AlbumMetrics.ACTIONS_CIRCLE_SIZE.toFloat(),
+        AlbumMetrics.ACTIONS_CIRCLE_SIZE / 2f,
+    )
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.06f else 1f,
+        targetValue = if (active) 1.06f else 1f,
         animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
         label = "albumCircleScale",
     )
     val background by animateColorAsState(
-        targetValue = if (focused) Color(0xFFF2F2F2) else Color.White.copy(alpha = 0.18f),
+        targetValue = if (active) Color(0xFFF2F2F2) else Color.White.copy(alpha = 0.18f),
         animationSpec = tween(durationMillis = 120),
         label = "albumCircleBg",
     )
+    val bg = if (previewFocused) Color(0xFFF2F2F2) else background
     Box(
         modifier = Modifier
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = if (previewFocused) 1.06f else scale
+                scaleX = s
+                scaleY = s
             }
             .size(AlbumMetrics.ACTIONS_CIRCLE_SIZE.dp)
+            .focusBottomShadow(
+                progress = { if (previewFocused) 1f else shadowProgress.value },
+                shadow = shadow,
+            )
             .clip(CircleShape)
-            .background(background)
+            .background(bg)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocused()
@@ -1220,7 +1256,7 @@ internal fun AlbumCircleButton(
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        content(if (focused) Color(0xFF161616) else Color.White)
+        content(if (active) Color(0xFF161616) else Color.White)
     }
 }
 
@@ -1635,15 +1671,6 @@ private fun formatReleaseDate(raw: String): String {
 }
 
 /**
- * 一块预烘焙好的 CSS 阴影位图及其相对节点左上角的偏移（偏移可能为负，阴影会伸出节点外）。
- */
-internal class CssShadowImage(
-    val image: ImageBitmap,
-    val offsetX: Int,
-    val offsetY: Int,
-)
-
-/**
  * 专辑详情大封面的阴影：按用户提供的 5 层 CSS（[AlbumMetrics.COVER_SHADOW_CSS_LAYERS]）
  * 用与曲目胶囊相同的方案 B 近似预先烘焙成位图（同心圆角矩形叠层，不用真实模糊）。
  * 每帧只画这一张位图，不逐帧重放几十个大面积半透明圆角矩形。
@@ -1655,78 +1682,3 @@ internal fun Modifier.coverCardShadow(shadow: CssShadowImage): Modifier = this
             topLeft = Offset(shadow.offsetX.toFloat(), shadow.offsetY.toFloat()),
         )
     }
-
-/**
- * CSS `box-shadow`（多层 offsetY / blur / spread / 黑 alpha）的方案 B 近似，烘成一张位图：
- * 每层先按 spread 求阴影基体（`left=-spread`、`top=offsetY-spread`、`size=原尺寸+2×spread`、
- * 圆角 `max(0, radius+spread)`），再用 [steps] 个同心圆角矩形从 blur 半径向基体递减叠加；
- * 单步 alpha = `1-(1-A)^(1/steps)`，整层中心 alpha ≈ A，向外线性衰减到 blur 半径归零。
- * 负 spread 时基体收缩（甚至圆角收到 0）；左右 / 上下 / 圆角都按同一 grow 外扩。
- *
- * 性能背景（2026-12-21 晚真机实测）：直接每帧 `drawRoundRect` 40 次时，专辑页曲目换行
- * 50th 帧耗时约 46ms、头部按钮移动约 69ms；预烘焙后分别约 18ms / 17ms（详见 qa-device 44.27）。
- */
-internal fun buildCssShadowImage(
-    width: Float,
-    height: Float,
-    radius: Float,
-    layers: List<AlbumMetrics.CssShadowLayer>,
-    steps: Int,
-): CssShadowImage {
-    var minX = 0f
-    var minY = 0f
-    var maxX = width
-    var maxY = height
-    for (layer in layers) {
-        if (layer.alpha <= 0f) continue
-        val grow = layer.blur
-        minX = min(minX, -layer.spread - grow)
-        minY = min(minY, layer.offsetY - layer.spread - grow)
-        maxX = max(maxX, width + layer.spread + grow)
-        maxY = max(maxY, height + layer.offsetY + layer.spread + grow)
-    }
-    // 留 2px 给抗锯齿边缘，避免最外层圆角被位图边界裁掉。
-    minX -= 2f
-    minY -= 2f
-    maxX += 2f
-    maxY += 2f
-    val left = floor(minX).toInt()
-    val top = floor(minY).toInt()
-    val right = ceil(maxX).toInt()
-    val bottom = ceil(maxY).toInt()
-    val bitmap = Bitmap.createBitmap(
-        (right - left).coerceAtLeast(1),
-        (bottom - top).coerceAtLeast(1),
-        Bitmap.Config.ARGB_8888,
-    )
-    val canvas = Canvas(bitmap)
-    val paint = Paint().apply {
-        isAntiAlias = true
-        color = android.graphics.Color.BLACK
-    }
-    for (layer in layers) {
-        if (layer.alpha <= 0f) continue
-        val stepAlpha = 1f - (1f - layer.alpha).pow(1f / steps)
-        paint.alpha = (stepAlpha * 255f).roundToInt().coerceIn(0, 255)
-        val baseRadius = (radius + layer.spread).coerceAtLeast(0f)
-        val baseLeft = -layer.spread - left
-        val baseTop = layer.offsetY - layer.spread - top
-        val baseWidth = width + layer.spread * 2f
-        val baseHeight = height + layer.spread * 2f
-        for (i in steps downTo 1) {
-            val grow = layer.blur * i / steps
-            canvas.drawRoundRect(
-                RectF(
-                    baseLeft - grow,
-                    baseTop - grow,
-                    baseLeft + baseWidth + grow,
-                    baseTop + baseHeight + grow,
-                ),
-                baseRadius + grow,
-                baseRadius + grow,
-                paint,
-            )
-        }
-    }
-    return CssShadowImage(bitmap.asImageBitmap(), left, top)
-}

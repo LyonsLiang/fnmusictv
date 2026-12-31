@@ -25,6 +25,13 @@ class HomeScreenshotTest {
     @Test
     fun renderAlbum() = render("album")
 
+    // 2026-12-31 焦点底部阴影：专辑页按钮聚焦终态（预览强制，Robolectric 持焦不可靠）。
+    @Test
+    fun renderAlbumFocusPlay() = render("albumfocusplay", 400)
+
+    @Test
+    fun renderAlbumFocusShuffle() = render("albumfocusshuffle", 400)
+
     @Test
     fun renderAlbumCurrent() = render("albumcurrent")
 
@@ -39,6 +46,24 @@ class HomeScreenshotTest {
 
     @Test
     fun renderPlayerChrome() = render("playerchrome")
+
+    // 2026-12-31 焦点底部阴影：播放页控制栏聚焦终态（预览强制）。
+    @Test
+    fun renderPlayerFocusTranslation() = render("playerfocustranslation", 400)
+
+    @Test
+    fun renderPlayerFocusLyrics() = render("playerfocuslyrics", 400)
+
+    @Test
+    fun renderPlayerFocusGain() = render("playerfocusgain", 400)
+    @Test
+    fun renderPlayerFocusGainCollapsed() = render("playerfocusgaincollapsed", 400)
+
+    @Test
+    fun renderPlayerFocusIntro() = render("playerfocusintro", 400)
+
+    @Test
+    fun renderPlayerQueueFocus() = render("playerqueuefocus", 4000)
 
     @Test
     fun renderPlayerShuffle() = render("playershuffle")

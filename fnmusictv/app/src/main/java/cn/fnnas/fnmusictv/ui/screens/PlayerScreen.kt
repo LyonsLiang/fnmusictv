@@ -71,6 +71,7 @@ import cn.fnnas.fnmusictv.ui.player.PlayerBackdrop
 import cn.fnnas.fnmusictv.ui.player.PlayerChromeScrim
 import cn.fnnas.fnmusictv.ui.player.PlayerColors
 import cn.fnnas.fnmusictv.ui.player.PlayerControlBar
+import cn.fnnas.fnmusictv.ui.player.PlayerControlPreviewFocus
 import cn.fnnas.fnmusictv.ui.player.PlayerCoverFlow
 import cn.fnnas.fnmusictv.ui.player.PlayerFavoriteToastHost
 import cn.fnnas.fnmusictv.ui.player.PlayerFontFamily
@@ -209,6 +210,8 @@ fun PlayerScreen(
     infoInitialFocus: PlayerInfoTarget? = null,
     /** 仅预览截图：强制某颗按钮显示聚焦态（Robolectric 持焦不可靠）；正常为 null。 */
     infoPreviewFocus: PlayerInfoTarget? = null,
+    /** 仅预览截图：强制控制栏某颗按钮显示聚焦终态（含底部阴影）；正常为 null。 */
+    controlPreviewFocus: PlayerControlPreviewFocus? = null,
     /** 消费 VM 的 playerInfoRestore：仅在 infoInitiallyVisible=true 的首次组合调用一次。 */
     onInfoRestoreConsumed: () -> Unit = {},
 ) {
@@ -226,6 +229,7 @@ fun PlayerScreen(
             infoInitiallyVisible = infoInitiallyVisible,
             infoInitialFocus = infoInitialFocus,
             infoPreviewFocus = infoPreviewFocus,
+            controlPreviewFocus = controlPreviewFocus,
             onInfoRestoreConsumed = onInfoRestoreConsumed,
         )
     }
@@ -242,6 +246,7 @@ private fun PlayerScreenContent(
     infoInitiallyVisible: Boolean = false,
     infoInitialFocus: PlayerInfoTarget? = null,
     infoPreviewFocus: PlayerInfoTarget? = null,
+    controlPreviewFocus: PlayerControlPreviewFocus? = null,
     onInfoRestoreConsumed: () -> Unit = {},
 ) {
     val track = state.track
@@ -1000,6 +1005,7 @@ private fun PlayerScreenContent(
                 // 信息卡打开时控制栏正在退场（120ms）：期间吞掉落在控制栏节点上的按键，
                 // 防止打开卡片瞬间焦点还停在「简介」/退场控件上时被方向键带走或触发点击。
                 infoOpeningGuard = infoVisible,
+                previewFocused = controlPreviewFocus,
                 onInteraction = { interactionEpoch++ },
                 onSeekBy = { delta ->
                     callbacks.onSeekBy(delta)

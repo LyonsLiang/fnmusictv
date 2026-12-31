@@ -73,7 +73,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.fnnas.fnmusictv.R
 import cn.fnnas.fnmusictv.player.PlayMode
+import cn.fnnas.fnmusictv.ui.components.FocusBottomShadow
 import cn.fnnas.fnmusictv.ui.components.StretchedText
+import cn.fnnas.fnmusictv.ui.components.focusBottomShadow
+import cn.fnnas.fnmusictv.ui.components.focusBottomShadowTall
+import cn.fnnas.fnmusictv.ui.components.rememberFocusShadow
 import kotlin.math.roundToInt
 
 /** 增益级别上限：回声台的 20 级（1 级 = 1 dB）。 */
@@ -82,6 +86,12 @@ const val MAX_AUDIO_GAIN_LEVEL = 20
 /** 聚焦态（也是翻译开启/选中反色态）共用的纯白底与深色图标，沿用 ui53 视觉。 */
 private val FocusContainerColor = Color(0xFFF5F2EC)
 private val FocusContentColor = Color(0xFF1D1A18)
+
+/**
+ * 仅预览 / 截图用：强制控制栏某颗按钮显示聚焦终态（Robolectric 下 clickable-only 节点不能持焦）。
+ * 正常运行时始终为 null。
+ */
+enum class PlayerControlPreviewFocus { Translation, Gain, Lyrics, Queue, Intro }
 
 /**
  * 播放页底部控制栏（2026-12-23 对齐新版 Apple Music 播放页）。
@@ -130,6 +140,8 @@ fun PlayerControlBar(
     queueCoverFocus: FocusRequester,
     /** 信息卡打开、控制栏正在退场时（120ms）为 true：期间命中控制栏节点的按键一律吞掉。 */
     infoOpeningGuard: Boolean = false,
+    /** 仅预览 / 截图用：强制某颗按钮显示聚焦终态（含底部阴影）；正常为 null。 */
+    previewFocused: PlayerControlPreviewFocus? = null,
     onInteraction: () -> Unit,
     onSeekBy: (Long) -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -214,6 +226,7 @@ fun PlayerControlBar(
                         selectedAlpha = 0.31f,
                         unfocusedContentColor = PlayerColors.Text,
                         focusRequester = translationFocus,
+                        previewFocused = previewFocused == PlayerControlPreviewFocus.Translation,
                         upFocus = FocusRequester.Cancel,
                         downFocus = progressFocus,
                         rightFocus = shuffleFocus,
@@ -315,6 +328,7 @@ fun PlayerControlBar(
                     gainLevel = gainLevel,
                     expanded = gainExpanded,
                     focusRequester = gainFocus,
+                    previewFocused = previewFocused == PlayerControlPreviewFocus.Gain,
                     upFocus = circleUpFocus,
                     downFocus = circleDownFocus,
                     leftFocus = favoriteFocus,
@@ -501,6 +515,7 @@ fun PlayerControlBar(
                 lyricsFocus = lyricsFocus,
                 queueFocus = queueFocus,
                 introFocus = introFocus,
+                previewFocused = previewFocused,
                 upFocus = progressFocus,
                 queueUpFocus = queueTabUpFocus,
                 onInteraction = onInteraction,
@@ -515,6 +530,7 @@ fun PlayerControlBar(
             if (!queuePage) {
                 PlayerIntroPill(
                     focusRequester = introFocus,
+                    previewFocused = previewFocused == PlayerControlPreviewFocus.Intro,
                     rightFocus = lyricsFocus,
                     upFocus = progressFocus,
                     onInteraction = onInteraction,
@@ -571,12 +587,14 @@ private object PlayerIntroMetrics {
  * 播放页左下角「简介」胶囊按钮。
  *
  * 未聚焦：白 8% 圆角底 + [PlayerColors.Text] 白字；聚焦：与同栏控件一致的 #F5F2EC 白底 + #1D1A18 深字。
+ * 聚焦时按钮下方带一层与顶栏 / 信息卡按钮同口径的柔和底部投影（2026-12-31）。
  * 焦点链：→ 歌词 tab；↑ 进度条；↓ / ← = Cancel（不循环、不出页面）。
  * OK / 点击 → onInteraction + onOpenInfo；聚焦也回调 onInteraction（续期控制栏）。
  */
 @Composable
 private fun PlayerIntroPill(
     focusRequester: FocusRequester,
+    previewFocused: Boolean = false,
     rightFocus: FocusRequester,
     upFocus: FocusRequester,
     onInteraction: () -> Unit,
@@ -584,12 +602,28 @@ private fun PlayerIntroPill(
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val active = focused || previewFocused
+    // 阴影动画只在绘制阶段读，不触发重组；预览直接取终态。
+    val shadowProgress = animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = tween(FocusBottomShadow.FADE_MS),
+        label = "playerIntroFocusShadow",
+    )
+    val shadow = rememberFocusShadow(
+        PlayerIntroMetrics.WIDTH,
+        PlayerIntroMetrics.HEIGHT,
+        PlayerIntroMetrics.RADIUS,
+    )
     Box(
         modifier
             .size(PlayerIntroMetrics.WIDTH.dp, PlayerIntroMetrics.HEIGHT.dp)
+            .focusBottomShadow(
+                progress = { if (previewFocused) 1f else shadowProgress.value },
+                shadow = shadow,
+            )
             .clip(RoundedCornerShape(PlayerIntroMetrics.RADIUS.dp))
             .background(
-                if (focused) FocusContainerColor else Color.White.copy(alpha = PlayerIntroMetrics.UNFOCUSED_ALPHA),
+                if (active) FocusContainerColor else Color.White.copy(alpha = PlayerIntroMetrics.UNFOCUSED_ALPHA),
             )
             .focusProperties {
                 up = upFocus
@@ -615,7 +649,7 @@ private fun PlayerIntroPill(
     ) {
         StretchedText(
             "简介",
-            color = if (focused) FocusContentColor else PlayerColors.Text,
+            color = if (active) FocusContentColor else PlayerColors.Text,
             fontSize = PlayerIntroMetrics.TEXT_SIZE.sp,
             lineHeight = PlayerIntroMetrics.TEXT_LINE_HEIGHT.sp,
             fontFamily = PlayerFontFamily,
@@ -636,6 +670,7 @@ private fun PlayerIntroPill(
  *  - 2026-12-30 队列页：右「队列」是当前页（未聚焦也保持白 31% 泡泡），左「歌词」灰显且不可聚焦/不可点；
  *    队列 tab 的 OK 在队列页里退出队列页、在播放页里打开队列页。
  * 两 tab 聚焦时都是纯白底 + 深色图标（与 ui53 一致，不加外圈/缩放）；聚焦与点击都回调 onInteraction。
+ * 2026-12-31：聚焦的 tab 下方带柔和底部投影（每个 tab 各自 120ms 淡入淡出；外胶囊不裁剪投影）。
  */
 @Composable
 private fun PlayerLyricsQueuePill(
@@ -645,6 +680,8 @@ private fun PlayerLyricsQueuePill(
     queuePage: Boolean,
     lyricsFocus: FocusRequester,
     queueFocus: FocusRequester,
+    /** 仅预览 / 截图用：强制某个 tab 显示聚焦终态；正常为 null。 */
+    previewFocused: PlayerControlPreviewFocus? = null,
     /** 播放页里歌词 tab 的 ← 去向：左下角「简介」；队列页里仍为 Cancel。 */
     introFocus: FocusRequester,
     upFocus: FocusRequester,
@@ -656,13 +693,32 @@ private fun PlayerLyricsQueuePill(
 ) {
     var lyricsFocused by remember { mutableStateOf(false) }
     var queueFocused by remember { mutableStateOf(false) }
+    val lyricsActive = lyricsFocused || previewFocused == PlayerControlPreviewFocus.Lyrics
+    val queueActive = queueFocused || previewFocused == PlayerControlPreviewFocus.Queue
+    // 每个 tab 各自一份阴影进度（只在绘制阶段读，不触发重组）：焦点在 tab 间移动时旧的淡出、新的淡入，
+    // 与按钮的 120ms 过渡一致，不会整块阴影一帧瞬移。
+    val lyricsShadow = animateFloatAsState(
+        targetValue = if (lyricsActive) 1f else 0f,
+        animationSpec = tween(FocusBottomShadow.FADE_MS),
+        label = "playerLyricsTabFocusShadow",
+    )
+    val queueShadow = animateFloatAsState(
+        targetValue = if (queueActive) 1f else 0f,
+        animationSpec = tween(FocusBottomShadow.FADE_MS),
+        label = "playerQueueTabFocusShadow",
+    )
+    val shadow = rememberFocusShadow(
+        PlayerMetrics.PILL_TAB_WIDTH,
+        PlayerMetrics.PILL_TAB_HEIGHT,
+        PlayerMetrics.PILL_TAB_HEIGHT / 2f,
+    )
     val outerShape = RoundedCornerShape((PlayerMetrics.PILL_HEIGHT / 2f).dp)
     val tabShape = RoundedCornerShape((PlayerMetrics.PILL_TAB_HEIGHT / 2f).dp)
     Box(
         modifier
             .size(PlayerMetrics.PILL_WIDTH.dp, PlayerMetrics.PILL_HEIGHT.dp)
-            .clip(outerShape)
-            .background(Color.White.copy(alpha = 0.08f)),
+            // 不加 clip：tab 的投影要能溢出外胶囊；tab 自己会裁剪内容，外胶囊只画圆角底。
+            .background(Color.White.copy(alpha = 0.08f), outerShape),
     ) {
         // 左：歌词开关 tab。
         Box(
@@ -670,10 +726,16 @@ private fun PlayerLyricsQueuePill(
                 .align(Alignment.CenterStart)
                 .offset(x = PlayerMetrics.PILL_INSET.dp)
                 .size(PlayerMetrics.PILL_TAB_WIDTH.dp, PlayerMetrics.PILL_TAB_HEIGHT.dp)
+                .focusBottomShadow(
+                    progress = {
+                        if (previewFocused == PlayerControlPreviewFocus.Lyrics) 1f else lyricsShadow.value
+                    },
+                    shadow = shadow,
+                )
                 .clip(tabShape)
                 .background(
                     when {
-                        lyricsFocused -> FocusContainerColor
+                        lyricsActive -> FocusContainerColor
                         queuePage -> Color.Transparent
                         showLyrics -> Color.White.copy(alpha = 0.31f)
                         else -> Color.Transparent
@@ -711,7 +773,7 @@ private fun PlayerLyricsQueuePill(
                 painter = painterResource(R.drawable.player_lyrics),
                 contentDescription = null,
                 tint = when {
-                    lyricsFocused -> FocusContentColor
+                    lyricsActive -> FocusContentColor
                     queuePage -> PlayerColors.Text.copy(alpha = 0.30f)
                     else -> PlayerColors.Text
                 },
@@ -725,10 +787,16 @@ private fun PlayerLyricsQueuePill(
                 .align(Alignment.CenterStart)
                 .offset(x = (PlayerMetrics.PILL_WIDTH - PlayerMetrics.PILL_INSET - PlayerMetrics.PILL_TAB_WIDTH).dp)
                 .size(PlayerMetrics.PILL_TAB_WIDTH.dp, PlayerMetrics.PILL_TAB_HEIGHT.dp)
+                .focusBottomShadow(
+                    progress = {
+                        if (previewFocused == PlayerControlPreviewFocus.Queue) 1f else queueShadow.value
+                    },
+                    shadow = shadow,
+                )
                 .clip(tabShape)
                 .background(
                     when {
-                        queueFocused -> FocusContainerColor
+                        queueActive -> FocusContainerColor
                         queuePage -> Color.White.copy(alpha = 0.31f)
                         else -> Color.Transparent
                     }
@@ -760,7 +828,7 @@ private fun PlayerLyricsQueuePill(
             Icon(
                 painter = painterResource(R.drawable.player_queue),
                 contentDescription = null,
-                tint = if (queueFocused) FocusContentColor else PlayerColors.Text,
+                tint = if (queueActive) FocusContentColor else PlayerColors.Text,
                 modifier = Modifier.size(32.dp),
             )
         }
@@ -790,12 +858,14 @@ fun audioGainLabel(level: Int): String =
  *   逐次生效；焦点不离开节点。OK/Enter 不在这里处理，继续落到 clickable；Back 交 PlayerScreen 根节点。
  * - 展开/收起由同一个 expandProgress 驱动：胶囊高度、顶部圆暗化、收起态底色叠加、填充高度与
  *   0 档图标颜色一起过渡；填充在展开过程中从 0 长到 234 × level/20。
+ * - 聚焦时可视胶囊下方带柔和底部投影（2026-12-31）；收起 / 展开都跟随可视胶囊高度。
  */
 @Composable
 private fun GainCapsuleButton(
     gainLevel: Int,
     expanded: Boolean,
     focusRequester: FocusRequester,
+    previewFocused: Boolean = false,
     upFocus: FocusRequester,
     downFocus: FocusRequester,
     leftFocus: FocusRequester,
@@ -806,6 +876,17 @@ private fun GainCapsuleButton(
     onInteraction: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val active = focused || previewFocused
+    val shadowProgress = animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = tween(FocusBottomShadow.FADE_MS),
+        label = "gainFocusShadow",
+    )
+    val shadow = rememberFocusShadow(
+        PlayerMetrics.GAIN_CAPSULE_WIDTH,
+        PlayerMetrics.GAIN_CAPSULE_HEIGHT,
+        PlayerMetrics.GAIN_CAPSULE_RADIUS,
+    )
     // 长按方向键会连续触发；回调用 rememberUpdatedState 取最新值，避免持有一帧前的回调。
     val latestOnInteraction = rememberUpdatedState(onInteraction)
     val latestOnStep = rememberUpdatedState(onStep)
@@ -830,7 +911,7 @@ private fun GainCapsuleButton(
 
     // 收起态圆底：聚焦纯白 / 选中白 16% / 默认白 8%；展开态轨道统一白 8%，中间随展开进度过渡。
     val collapsedTrack = when {
-        focused -> FocusContainerColor
+        active -> FocusContainerColor
         gainLevel > 0 -> Color.White.copy(alpha = 0.16f)
         else -> Color.White.copy(alpha = 0.08f)
     }
@@ -840,7 +921,7 @@ private fun GainCapsuleButton(
     // 图标颜色：>0 固定红色；0 档在收起态（聚焦深色 / 未聚焦浅色）与展开态浅色之间随进度过渡。
     val collapsedIconColor = when {
         gainLevel > 0 -> PlayerColors.GainRed
-        focused -> FocusContentColor
+        active -> FocusContentColor
         else -> PlayerColors.Text.copy(alpha = 0.92f)
     }
     val expandedIconColor =
@@ -905,6 +986,11 @@ private fun GainCapsuleButton(
             Modifier
                 .width(PlayerMetrics.GAIN_CAPSULE_WIDTH.dp)
                 .height(capsuleHeight.dp)
+                .focusBottomShadowTall(
+                    progress = { if (previewFocused) 1f else shadowProgress.value },
+                    shadow = shadow,
+                    shadowCapsuleHeight = PlayerMetrics.GAIN_CAPSULE_HEIGHT,
+                )
                 .clip(RoundedCornerShape(PlayerMetrics.GAIN_CAPSULE_RADIUS.dp))
                 .background(trackColor),
         ) {
@@ -975,17 +1061,34 @@ private fun PlayerCircleIconButton(
     unfocusedContentColor: Color = PlayerColors.Text.copy(alpha = 0.92f),
     onFocus: () -> Unit,
     onClick: () -> Unit,
+    previewFocused: Boolean = false,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val active = focused || previewFocused
+    // 聚焦白底是瞬切（既有行为）；阴影用 120ms 淡入淡出，只在绘制阶段读，不触发重组。
+    val shadowProgress = animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = tween(FocusBottomShadow.FADE_MS),
+        label = "playerCircleFocusShadow",
+    )
+    val shadow = rememberFocusShadow(
+        PlayerMetrics.BUTTON_SIZE,
+        PlayerMetrics.BUTTON_SIZE,
+        PlayerMetrics.BUTTON_SIZE / 2f,
+    )
     val containerColor = when {
-        focused -> FocusContainerColor
+        active -> FocusContainerColor
         selected -> Color.White.copy(alpha = selectedAlpha)
         else -> Color.White.copy(alpha = 0.08f)
     }
-    val contentColor = if (focused) FocusContentColor else unfocusedContentColor
+    val contentColor = if (active) FocusContentColor else unfocusedContentColor
     Box(
         modifier
             .size(PlayerMetrics.BUTTON_SIZE.dp)
+            .focusBottomShadow(
+                progress = { if (previewFocused) 1f else shadowProgress.value },
+                shadow = shadow,
+            )
             .clip(CircleShape)
             .background(containerColor)
             .focusProperties {
