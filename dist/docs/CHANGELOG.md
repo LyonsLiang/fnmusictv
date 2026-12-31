@@ -1,5 +1,22 @@
 # 变更记录
 
+## [未发布] — 2026-12-31 · 进入歌手页过渡页（`ac142b4`，44.69）
+
+- **需求 / 口径**（2026-12-31）：进入歌手页增加与专辑页同款的过渡页——先铺一屏**实心取色底** + 居中 **72sp 白字**歌手名，标题 260ms 淡入、最短展示 1000ms、等详情就绪（最多 5s 兜底）、标题 1.00–1.50s 淡出、背景 1.25–1.60s 淡出；纯展示、不消费按键；过渡期间离开该歌手页立即清除。
+- **实现**（提交 `ac142b4` `feat: 进入歌手页增加与专辑页同款的过渡页`，5 文件 +353/−147；父提交 `6bc15a0`）：
+  - 新增 `ui/screens/CoverSplash.kt`：把 `AlbumSplash` 的实心取色底、居中 72sp 白字标题（`StretchedText`，最多 2 行、带投影）、260ms 标题淡入、最短展示 1000ms、等详情就绪、5s 兜底、标题 1.00–1.50s 淡出、背景 1.25–1.60s 淡出的渲染与时间轴抽为公共 `CoverSplash(guid, title, tint, shownAtMs, detailReady, onDismiss)`；纯展示、不消费按键；`LaunchedEffect` / `Animatable` 的 key 只含 `guid` + `shownAtMs`（`detailReady` 不进 key，避免淡出途中重启）。
+  - `ui/screens/AlbumSplash.kt` 改为薄包装（行为不变）；新增 `ui/screens/ArtistSplash.kt` 薄包装（就绪条件 `artistDetail?.artist?.guid == guid`；离开该歌手页立即收）。
+  - `ui/AppViewModel.kt`：新增 `ArtistSplash(guid, title, tint, shownAtMs)` 数据类、`artistSplash` 状态、`dismissArtistSplash(guid)`、`artistSummary(guid)`；`openArtist` 同步置位，标题只从现有歌手摘要取（资料库艺人 / 搜索艺人 / 首页 hero `OpenArtist` / 当前专辑详情 `artists` / 当前播放曲目 `artists` / `libraryRecentAlbums`、`libraryAlbums`、`searchAlbums` 的 `artists` 兜底）；取色后台走 `FnHttp.coverUrl(coverId, AlbumMetrics.COVER_URL_SIZE=1000)` + `CoverLoader.load(..., COVER_TARGET_PX=740)` + `ArtworkTone.albumBackdropColor`（与专辑同口径）；`tintSeq` + guid + `shownAtMs` 过期保护；摘要封面与详情不同则用详情重取；就绪条件 `artistDetail?.artist?.guid == guid`。
+  - `ui/AppRoot.kt`：在 `AlbumSplash(vm)` 后调用 `ArtistSplash(vm)`（同层、toast 之下）。
+  - 过期清理：过渡期间离开该歌手页（返回 / 双击回顶栏 / 打开别的详情 / 进播放页）立即清掉；`dismissArtistSplash(guid)` 只清当前 guid。
+  - 额外修了一个既有并发问题：`openArtist` 增加请求序号 `artistDetailRequest`，只采纳最新一次请求的歌手详情 / 错误 / `detailLoading`，避免 A 的慢详情覆盖 B；**未改 `openAlbum`**。
+  - **未改** `ArtistScreen`；播放页「查看歌手」入口暂不处理（当前该入口本身不关闭播放页，过渡页会立即收起）；取色算法与专辑页相同，但**歌手页本身是整屏写真、不是取色底**，过渡页淡出后直接露出歌手页（不要写成「歌手页底色同色无缝衔接」）。
+- **单测**：全量 **257 例 = 255 通过 + 2 跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`）+ 0 失败 / 0 错误（**46 个测试类**；`:app:testDebugUnitTest`）；**无新增测试**。
+- **产物**：最终 release 签名测试包 `_work/apk/fnmusictv-0.1.2-artist-splash-fix-2026-12-31.apk`（**24,526,563 bytes**，SHA-256 `b67f285367d61bf3ed628fada0373d95689aa908feb90e425ed629073e547b79`，release / 0.1.2 / versionCode 3；`zipalign -c 4` 通过、`apksigner verify` v2/v3 通过；已装电视 `192.168.6.182:5555` 并 AOT `arm: [status=speed]`；设备内 `base.apk` SHA-256 与包一致）；首包 `_work/apk/fnmusictv-0.1.2-artist-splash-2026-12-31.apk`（SHA-256 `f4468104066770f945d19c8ace9bdc9903cb1e4f44b74cfc0688d59cc0362655`）已被 final 包取代（首包无详情请求序号修复）；上一测试包 `_work/apk/fnmusictv-0.1.2-home-focus-return-fix-2026-12-31.apk`（`2767ead0…35bc`，44.68 + 44.68 补充）被本包取代；正式包仍 0.1.2 / ui80。
+- **真机 / 证据**（2026-12-31，电视 `192.168.6.182:5555`，1920×1080）：**首包**——首页 hero「更多陶喆的作品」→ 出现实心取色底 + 居中「陶喆」，约 1.6s 后进入歌手页；返回键在过渡期间按下可直接回首页并恢复卡片焦点；资料库「艺人」→ 王菲：出现「王菲」过渡页；专辑页歌手链接（THE TORTURED POETS… / Taylor Swift）→ 出现「Taylor Swift」过渡页。**最终包**——再次验证首页 hero「更多王菲的作品」出现取色底 + 居中「王菲」；搜索 "Taylor" → 歌手结果 Taylor Swift 出现取色底 + 居中「Taylor Swift」，随后进入歌手页。证据 `_work/artist-splash-2026-12-31/verify/`（`09-splash-attempt.png`、`16-library-artist-splash.png`、`22-album-to-artist-splash.png`、`25-final-splash.png`、`31-search-artist-splash.png`、`11-back-during-splash.png`、`apk-sha256-fix.txt`、`device-apk-sha256-fix.txt`、`aot-state-fix.txt`、`apk-verify-fix.txt`、`zipalign-check-fix.txt`、`build2.log`、`README.md` 等；该目录不入库）。
+- **已知边界**：**无新增单测**（本轮未加测试）；**未验证**：详情慢 / 失败 / 5s 兜底、过渡中双击回顶栏、过渡中进播放页、播放页「查看歌手」入口；播放页「查看歌手」入口未改（当前入口本身不关闭播放页，过渡页会立即收起）；未改 `openAlbum` 的专辑详情请求竞态；取色算法与专辑页相同，但歌手页本身是整屏写真、不是取色底——过渡页淡出后直接露出歌手页（不要写成「歌手页底色同色无缝衔接」）；**本轮无用户口述验收记录**。
+- **状态**：代码 `ac142b4`（父提交 `6bc15a0`；本地 main，**未 push、未发版**）；文档本轮同步（7 源 + 7 dist）；qa-device 44.69、design-spec v40；交接 `handoff-session-artist-splash-2026-12-31.md`；证据 `_work/artist-splash-2026-12-31/verify/README.md`。
+
 ## [未发布] — 2026-12-31 · 返回首页首帧直达卡片（`7d09f40`，44.68 补充）
 
 - **用户反馈 / 需求**（2026-12-31 凌晨，用户实测 44.68 首包后）：返回首页时顶栏「主页」先闪一下白色气泡（NavBar `entryPill` 约 400ms），约 0.4s 后才到卡片；要求返回首页**第一帧就直达卡片**（不闪顶栏、不从首页顶部滚过去），并确认「点顶栏『主页』回首页时焦点落顶栏、不还原卡片；只有返回键 / 关闭播放页 / 详情返回才还原」。口径来源：`.dsh-handoff/handoff-session-home-focus-return-2026-12-31.md` / `rework-player-play-modes-2026-12-30.md` §1.6。
