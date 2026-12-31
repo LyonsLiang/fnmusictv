@@ -1,5 +1,18 @@
 # 变更记录
 
+## [未发布] — 2026-12-31 · 音频增益去掉焦点态底部阴影（`c34471b`，44.73）
+
+- **需求 / 口径**（2026-12-31，承接 44.72）：用户「把音频增益的阴影去掉了」——**只去掉音频增益**（播放页 / 队列页共用 `GainCapsuleButton`）聚焦时的底部阴影；**收起圆钮 / 展开竖胶囊两种形态都去掉**；其余 44.72 按钮阴影（译文、随机 / 列表循环 / 单曲循环 / 收藏圆钮、歌词 / 队列 tab、简介胶囊、专辑页播放胶囊 / 随机 / ✓ / 更多圆钮）**保持不变**；焦点视觉、几何、按键链、动画都不变；不涉及设计数值变化。
+- **实现**（`c34471b` `fix: 去掉音频增益的焦点底部阴影（44.73）`，4 文件 +99/−84；父 `fdf928b`；本地 main，**未 push、未发版**）：
+  - `ui/player/PlayerChrome.kt`：`GainCapsuleButton` 删除 `shadowProgress` / `rememberFocusShadow`（70×234）与可视胶囊上的 `.focusBottomShadowTall(...)`；删除 `focusBottomShadowTall` import；KDoc 写明音频增益不加焦点底部投影。
+  - `ui/components/FocusBottomShadow.kt`：删除仅增益使用的 `focusBottomShadowTall`（含 `clipRect` import）；KDoc 写明音频增益不接入本 Modifier，其余按钮仍用 `focusBottomShadow`；删除后全局无引用（已 grep）。
+  - `ui/screens/PlayerScreen.kt`：仅更新 `controlPreviewFocus` 注释（非增益按钮含底部阴影；音频增益无阴影）。
+  - `app/src/test/java/cn/fnnas/fnmusictv/FocusBottomShadowTest.kt`：删除 `tallShadowAnchorsToBottomWhenCollapsed`；新增 `gainCollapsedFocusHasNoShadow` / `gainExpandedFocusHasNoShadow` / `translationFocusStillHasBottomShadow` 3 例（3→5）。
+- **测试**：全量 **50 个测试类 / 311 例 = 309 通过 + 2 跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`，真实 NAS 凭据未配），0 失败 / 0 错误（基线 309 = 307 + 2；**+2 例**：`FocusBottomShadowTest` 3→**5**（删旧 tall 1 + 新增 3）；`HomeScreenshotTest` 39/39）；日志 `_work/gain-shadow-removal-2026-12-31/verify/unit-test.log`。`HomeScreenshotTest` 整类一起跑时队列页预览图可能截到过渡中间帧（既有截图时序问题，本轮代码未改）；本轮 8 张证据截图按单测试方法隔离运行生成（`shots-isolated.log`），不影响单测通过结论。测试补强 **`09dfc0d`**（`test: 加强音频增益无阴影回归断言（顶光晕 y=629/630/632，44.73）`；父 `c34471b`；1 文件 +8/−2，仅测试；APK 不变，仍对应 `c34471b`）：`gainExpandedFocusHasNoShadow` 改为先断言展开填充可见、再断言下方 y=868..895、上方 y=629/630/632 无顶光晕（旧顶光晕实测 y≈628..632、最大 α≈0.053；y=625 仅 0.010 抓不到）、右侧 x=1845 无阴影；全量在 `09dfc0d` 后重跑 **50 类 / 311 = 309 + 2**（0 失败 / 0 错误），`FocusBottomShadowTest` 5/5、`HomeScreenshotTest` 39/39；`unit-test.log` / `unit-test-counts.txt` 已更新。独立复核（`_work/gain-shadow-removal-2026-12-31/verify/review.md`）：**通过，无 blocker / 无 major**；m1（顶光晕断言弱）已由 `09dfc0d` 修复；m2–m6 记录（m2 展开态聚焦无额外视觉、已加展开填充前置断言；m3 队列页增益无独立截图、共用同一 `GainCapsuleButton`；m4 `HomeScreenshotTest` 整类时序；m5 文档措辞；m6 展开态只能比增益区）。
+- **离线验收**（电视离线，**未安装、未真机、无用户验收记录**；截图 1920×1080，`verify/`）：增益**收起 / 展开**两种形态旧峰值 α≈0.39 / 侧 0.09 / 顶 ≈0.05 → 新 0；收起态（底边下 1px，x=1805 / y=868）旧 α≈0.393 → 新 0（新 rgb `(68,61,57)` vs 背景 `(67,60,56)`，差 ≤1/255），y=870 0.361 → 0、y=880 0.172 → 0、y=890 0.034 → 0、y=895 0.045 → ≤0.011；收起右侧 x=1845 / y=800,830 旧 0.090 / 0.093 → 新 0；展开上方 y≈628..632 旧最大 α≈0.053（y=625 仅 0.010）→ 新 0、右侧 x=1845 / y=750,800,830 旧 0.097 / 0.090 / 0.093 → 新 0、x=1852 / y=800 旧 0.030 → 0；收起态整图差异仅落在原阴影区 x=1746..1863 / y=797..903（7,171 px，最大 33/255），其余像素逐字节一致；展开态增益区域外仅歌词 + 波形动画帧差异（与 `playerfocusintro` 同 mask）；**其他按钮**仍 α≈0.36（译文 x=1335 / y=870 仍有 α≈0.361），`playerfocustranslation` / `playerfocuslyrics` / `playerfocusintro` / `albumfocusplay` / `albumfocusshuffle` 与 44.72 旧证据逐像素一致（或仅歌词 / 波形动画帧差异）；队列页 `playerqueuefocus` 仅波形小区域（889..913, 764..774）有动画帧差异，tab 阴影不变。**结论：只去掉音频增益阴影，其他按钮阴影仍在。**
+- **产物**：测试包 `_work/apk/fnmusictv-0.1.2-gain-shadow-removed-2026-12-31.apk`（**24,559,443 bytes**，SHA-256 `e9f754daa5758eeda3c7a806c5c33a656cd013d6c65da8f970ec2f7fc91a179d`，release / 0.1.2 / versionCode 3；`zipalign -c -v 4` Verification successful、`apksigner verify` v2 / v3 通过；**未安装电视**）；上一测试包 `_work/apk/fnmusictv-0.1.2-focus-bottom-shadow-2026-12-31.apk`（44.72，`55bb52ef…3cd8`）被取代；正式包仍 0.1.2 / ui80。
+- **状态**：代码 `c34471b` + 测试补强 `09dfc0d`（仅测试；APK 不变）；文档同步（7 源 + 7 dist，本地 main 未 push）；`qa-device` 44.73、`design-spec` v44；交接 `handoff-session-gain-shadow-removed-2026-12-31.md`；证据 `_work/gain-shadow-removal-2026-12-31/verify/`。
+
 ## [未发布] — 2026-12-31 · 播放页/队列页与专辑页按钮加焦点态底部阴影（`a2da02b`，44.72）
 
 - **需求 / 范围**（2026-12-31）：用户补发 `样式.txt` 的 **5 层 CSS**（`0 12px 16px -12px /0.32`、`0 4px 6px /0.053`、`0 8px 12px /0.053`、`0 16px 24px /0.053`、`0 0 9px -17px /0.035`），**与专辑曲目胶囊同一套**。范围：播放页 / 队列页控制栏（译文、随机 / 列表循环 / 单曲循环 / 收藏圆钮、音频增益、歌词 / 队列 tab、简介胶囊）+ 专辑页（播放胶囊 210×70、随机 / ✓ / 更多 Ø70）；歌单页复用 `AlbumPlayButton` / `AlbumCircleButton` 一并生效；信息卡保持 44.71 原样、歌手名 `TextLink` 未加、`HeroCircleButton` 未纳入。
@@ -9,6 +22,7 @@
 - **离线验收**：8 张 1920×1080 截图（`verify/`）；峰值专辑播放 0.410 / 随机 0.411、播放页 0.403–0.413、队列 tab ≈0.39–0.40；与曲目胶囊同款；独立复核 `report-css.md`「最终（预烘焙）复核」**8/8 通过、P1 关闭**；**电视离线：未安装、未真机、无用户验收记录**。
 - **边界**：上方 / 两侧淡光晕为 5 层 CSS 固有；专辑阴影尾进首行留白约 9–10px（≤3/255）；进度轨 897–903 与 α≤0.02 尾部重叠 1–7px（≤2/255、不可辨）；`TextLink` 不加、`HeroCircleButton` 等未纳入、歌单页复用生效；旧临时实现证据归档 `verify-direct-live/` / `verify-old-10layer/`，不作当前口径。
 - **产物**：`_work/apk/fnmusictv-0.1.2-focus-bottom-shadow-2026-12-31.apk`（24,559,443 bytes，SHA-256 `55bb52ef76f429867b0e0dc495861cdb6bf1e7972ed9efdd34695eff49fd3cd8`，release / 0.1.2 / vc3；zipalign / apksigner v2v3 通过；未安装电视）；上一包 `player-info`（44.71）被取代；正式包仍 0.1.2 / ui80。
+- **后续**：音频增益（收起 / 展开）的焦点态底部阴影已于 44.73（`c34471b`）移除，`focusBottomShadowTall` 已删除；其余 44.72 按钮阴影不变。
 - **状态**：文档同步（7 源 + 7 dist）；`qa-device` 44.72、`design-spec` v43；交接 `handoff-session-focus-bottom-shadow-2026-12-31.md`；证据 `_work/focus-bottom-shadow-2026-12-31/verify/`。
 
 ## [未发布] — 2026-12-31 · 播放页左下角「简介」按钮与信息卡（`f93a396` + `7ccb0b0`，44.71）
