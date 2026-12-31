@@ -341,6 +341,11 @@ private fun AppRootContent(vm: AppViewModel) {
                         ),
                         // 44.67：正常进入播放页默认隐藏底部控制栏（即使进入时已暂停），任意键先唤出并消费该键。
                         chromeInitiallyVisible = false,
+                        // 简介信息卡 → 专辑 / 艺人页 → 返回：首帧就显示信息卡，焦点落回刚才点的那颗按钮；
+                        // 播放页进入后消费一次恢复状态（置空），之后正常进播放页不再显示信息卡。
+                        infoInitiallyVisible = vm.playerInfoRestore != null,
+                        infoInitialFocus = vm.playerInfoRestore?.focus,
+                        onInfoRestoreConsumed = { vm.playerInfoRestore = null },
                         callbacks = cn.fnnas.fnmusictv.ui.screens.PlayerCallbacks(
                             onToggle = { vm.player.toggle() },
                             onNext = { vm.player.next() },
@@ -374,6 +379,14 @@ private fun AppRootContent(vm: AppViewModel) {
                                 )
                             },
                             onClose = { vm.openPlayer = false },
+                            // 简介信息卡「前往专辑」/「前往艺人页面」：取当前播放曲的专辑 / 第一位艺人 guid
+                            // （空 guid 时 openXxxFromInfo 自己 no-op；按钮不可用时不会触发）。
+                            onOpenInfoAlbum = {
+                                vm.player.current?.album?.guid?.let { vm.openAlbumFromInfo(it) }
+                            },
+                            onOpenInfoArtist = {
+                                vm.player.current?.artists?.firstOrNull()?.guid?.let { vm.openArtistFromInfo(it) }
+                            },
                         ),
                     )
                 }

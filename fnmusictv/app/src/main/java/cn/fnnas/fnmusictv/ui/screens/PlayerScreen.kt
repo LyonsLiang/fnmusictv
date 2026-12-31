@@ -7,6 +7,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -66,14 +68,19 @@ import cn.fnnas.fnmusictv.ui.player.FavoriteToast
 import cn.fnnas.fnmusictv.ui.player.FavoriteToastMetrics
 import cn.fnnas.fnmusictv.ui.player.PlayerArtworkPlaceholder
 import cn.fnnas.fnmusictv.ui.player.PlayerBackdrop
+import cn.fnnas.fnmusictv.ui.player.PlayerChromeScrim
 import cn.fnnas.fnmusictv.ui.player.PlayerColors
 import cn.fnnas.fnmusictv.ui.player.PlayerControlBar
 import cn.fnnas.fnmusictv.ui.player.PlayerCoverFlow
 import cn.fnnas.fnmusictv.ui.player.PlayerFavoriteToastHost
 import cn.fnnas.fnmusictv.ui.player.PlayerFontFamily
+import cn.fnnas.fnmusictv.ui.player.PlayerInfoSheet
+import cn.fnnas.fnmusictv.ui.player.PlayerInfoTarget
 import cn.fnnas.fnmusictv.ui.player.PlayerLyrics
 import cn.fnnas.fnmusictv.ui.player.PlayerMetrics
 import cn.fnnas.fnmusictv.ui.player.PlayerTitleRow
+import cn.fnnas.fnmusictv.ui.player.infoAlbumAvailable
+import cn.fnnas.fnmusictv.ui.player.infoArtistAvailable
 import cn.fnnas.fnmusictv.ui.player.rememberPlayerBackdropTone
 import cn.fnnas.fnmusictv.ui.player.rememberSmoothPosition
 import kotlinx.coroutines.delay
@@ -127,6 +134,10 @@ data class PlayerCallbacks(
     val onToggleLyrics: () -> Unit = {},
     /** 切歌 / 进出队列页 / 离开播放页时清掉收藏提示，避免重进播放页时重放。 */
     val onDismissFavoriteToast: () -> Unit = {},
+    /** 信息卡「前往专辑」：由 AppRoot 走 openAlbumFromInfo（播放继续，关闭播放页后打开详情页）。 */
+    val onOpenInfoAlbum: () -> Unit = {},
+    /** 信息卡「前往艺人页面」：由 AppRoot 走 openArtistFromInfo（只跳第一位艺人）。 */
+    val onOpenInfoArtist: () -> Unit = {},
 )
 
 /** 封面流入场进度归零的判定阈值（与回声台同一个数）。 */
@@ -144,6 +155,22 @@ private const val LYRICS_TOGGLE_MS = 460
  */
 private const val QUEUE_EXIT_PAUSE_SUPPRESS_MS = 2000L
 
+/** 信息卡入场：淡入 220ms + 自下 48px 上移 260ms；退场 180ms（淡出 + 下移回原位）。 */
+private const val INFO_ENTER_FADE_MS = 220
+private const val INFO_ENTER_SLIDE_MS = 260
+private const val INFO_ENTER_SLIDE_DP = 48
+private const val INFO_EXIT_MS = 180
+
+/** 信息卡打开时控制栏退场时长：缩短到 120ms，避免与卡片 220ms 淡入重叠出「半透明双栏」。 */
+private const val INFO_BAR_EXIT_MS = 120
+
+/**
+ * 信息卡 / 简介按钮的焦点重试节奏：15 次 × 40ms。
+ * 卡片里的按钮 / 控制栏里的「简介」都要等首帧挂载（以及关闭时 180ms 退场移除旧节点）后才拿得到焦点。
+ */
+private const val INFO_FOCUS_RETRY_COUNT = 15
+private const val INFO_FOCUS_RETRY_DELAY_MS = 40L
+
 /**
  * 全屏播放页：版式按 **Xbox 版 Apple Music 截图**（2026-12-20）1:1 实测，交互沿用「回声台」。
  *
@@ -153,6 +180,8 @@ private const val QUEUE_EXIT_PAUSE_SUPPRESS_MS = 2000L
  *  2. **遥控器按键分层**：隐藏时任意键只唤出控制条并消费该键；根节点 OK 切播放/暂停；
  *     ←/→ 快退快进 10 秒；↓ 进入进度条；返回键按「增益胶囊 → 队列页（控制栏 / 封面卡片）→ 控制条 → 关闭」
  *     分层（播放过之后暂停时控制条常显，返回键直接关闭）；
+ *     播放页左下角「简介」打开信息卡时：返回先关信息卡（焦点回「简介」、控制栏保持显示），
+ *     卡片打开期间只响应 ↑↓OKBack，其余按键（←/→ 快进快退、OK 播放暂停等）不触发；
  *  3. **封面流**：队列以横向封面流呈现，当前曲封面从原位平移到屏幕中央，OK 直接跳播。
  */
 @Composable
@@ -171,6 +200,17 @@ fun PlayerScreen(
     queueInitiallyVisible: Boolean = false,
     /** 仅预览/截图用：收藏提示是否自动淡出（false = 停留，便于截到稳定画面）。正常为 true。 */
     favoriteToastAutoHide: Boolean = true,
+    /**
+     * 信息卡初始是否打开。仅预览 / 从专辑 / 艺人页返回恢复（AppRoot 用 playerInfoRestore != null）时传 true；
+     * 正常进入播放页为 false。
+     */
+    infoInitiallyVisible: Boolean = false,
+    /** 恢复 / 预览：初始请求焦点的信息卡按钮（用户点的那颗）；null = 按「专辑可用→专辑，否则艺人」选。 */
+    infoInitialFocus: PlayerInfoTarget? = null,
+    /** 仅预览截图：强制某颗按钮显示聚焦态（Robolectric 持焦不可靠）；正常为 null。 */
+    infoPreviewFocus: PlayerInfoTarget? = null,
+    /** 消费 VM 的 playerInfoRestore：仅在 infoInitiallyVisible=true 的首次组合调用一次。 */
+    onInfoRestoreConsumed: () -> Unit = {},
 ) {
     // 用户指定：播放页的英文（纯拉丁）用 SF Pro 700，其余页面 500。
     androidx.compose.runtime.CompositionLocalProvider(
@@ -183,6 +223,10 @@ fun PlayerScreen(
             gainInitiallyExpanded = gainInitiallyExpanded,
             queueInitiallyVisible = queueInitiallyVisible,
             favoriteToastAutoHide = favoriteToastAutoHide,
+            infoInitiallyVisible = infoInitiallyVisible,
+            infoInitialFocus = infoInitialFocus,
+            infoPreviewFocus = infoPreviewFocus,
+            onInfoRestoreConsumed = onInfoRestoreConsumed,
         )
     }
 }
@@ -195,6 +239,10 @@ private fun PlayerScreenContent(
     gainInitiallyExpanded: Boolean = false,
     queueInitiallyVisible: Boolean = false,
     favoriteToastAutoHide: Boolean = true,
+    infoInitiallyVisible: Boolean = false,
+    infoInitialFocus: PlayerInfoTarget? = null,
+    infoPreviewFocus: PlayerInfoTarget? = null,
+    onInfoRestoreConsumed: () -> Unit = {},
 ) {
     val track = state.track
     val coverUrl = FnHttp.coverUrl(track?.coverId, 1000)
@@ -206,8 +254,19 @@ private fun PlayerScreenContent(
         identity = track?.guid,
     )
 
-    var controlsVisible by remember { mutableStateOf(chromeInitiallyVisible) }
+    // 从专辑 / 艺人页返回恢复信息卡时，AppRoot 的 chromeInitiallyVisible 可能仍是 false：
+    // 控制栏必须处于「已显示」状态，关卡片后才能立刻回来。
+    var controlsVisible by remember { mutableStateOf(chromeInitiallyVisible || infoInitiallyVisible) }
     var coverFlowVisible by remember { mutableStateOf(queueInitiallyVisible) }
+    // 信息卡：显隐 + 当前（用户选中 / 恢复的）焦点目标。初值只取首次组合参数：
+    // 恢复场景下 AppRoot 在 onInfoRestoreConsumed 之后会把 infoInitiallyVisible 改回 false、infoInitialFocus 清 null，
+    // remember 保住进入时的状态，卡片不会随参数变化被关掉。
+    var infoVisible by remember { mutableStateOf(infoInitiallyVisible) }
+    var infoFocusTarget by remember { mutableStateOf(infoInitialFocus) }
+    // 关闭信息卡后把焦点还给「简介」的触发器：0 = 尚未关闭过（首次组合不抢根节点焦点）。
+    var focusIntroTick by remember { mutableIntStateOf(0) }
+    // 首次组合的参数快照：一次性 effect 只认进入时的值（同上，避免恢复消费后被 AppRoot 改掉的参数影响）。
+    val startedWithInfoRestore = remember { infoInitiallyVisible }
     var browseIndex by remember { mutableIntStateOf(state.queueIndex.coerceAtLeast(0)) }
     // 队列页里封面层按 ↓ 唤出控制栏时焦点落随机播放（true）；
     // 其余情况（进入队列页 / 返回收起 / 5 秒自动收起）都落上次浏览的那张封面卡片。
@@ -267,6 +326,10 @@ private fun PlayerScreenContent(
     val lyricsFocus = remember { FocusRequester() }
     val queueFocus = remember { FocusRequester() }
     val coverRowFocus = remember { FocusRequester() }
+    // 信息卡入口 / 卡片内两颗按钮（由 PlayerInfoSheet 挂到对应节点）。
+    val introFocus = remember { FocusRequester() }
+    val infoAlbumFocus = remember { FocusRequester() }
+    val infoArtistFocus = remember { FocusRequester() }
 
     // 歌词开/关动画：1 = 歌词开启（左列原位、右侧歌词可见），0 = 歌词关闭（左列整体水平居中、歌词隐藏）。
     // 初值直接取当前状态，进播放页时不会从另一侧滑入。
@@ -386,8 +449,40 @@ private fun PlayerScreenContent(
         interactionEpoch++
     }
 
+    /**
+     * 打开信息卡（播放页左下角「简介」OK / 点击，或在恢复场景下已由初值打开）。
+     *
+     * 焦点目标先清空，由信息卡焦点 effect 按「专辑可用 → 专辑，否则艺人，都不可用 → 根」重选；
+     * 控制栏保持 `controlsVisible = true`，但由 `controlsVisible && !infoVisible` 隐藏（返回 / 关卡片后立刻回来）。
+     * 若增益胶囊已展开先提交并收起（卡片打开期间不响应增益方向键）。
+     */
+    fun openInfo() {
+        if (infoVisible || coverFlowVisible) return
+        if (gainExpanded) {
+            callbacks.onGainCommit()
+            gainExpanded = false
+        }
+        infoFocusTarget = null
+        infoVisible = true
+        interactionEpoch++
+    }
+
+    /**
+     * 关闭信息卡（Back / 都不可用时的 Back）：控制栏保持显示，焦点由 [focusIntroTick] effect
+     * 在卡片 180ms 退场动画结束后重试还给「简介」。不退出播放页。
+     */
+    fun closeInfo() {
+        if (!infoVisible) return
+        infoVisible = false
+        infoFocusTarget = null
+        interactionEpoch++
+        focusIntroTick++
+    }
+
     fun handleDismissChrome() {
         when {
+            // 信息卡打开时返回只关卡片：回控制栏、焦点回「简介」，不退出播放页。
+            infoVisible -> closeInfo()
             gainExpanded -> {
                 callbacks.onGainCommit()
                 gainExpanded = false
@@ -484,10 +579,20 @@ private fun PlayerScreenContent(
     val coverFlowEnterProvider = remember { { coverFlowEnter.value } }
     val otherCoversProvider = remember { { otherCoversReveal.value } }
     val otherLabelsProvider = remember { { otherCoversLabelReveal.value } }
+    // 信息卡入场 / 退场的 48px 竖向位移（1dp = 1px 基准下即 48px）。
+    val infoSlidePx = with(density) { INFO_ENTER_SLIDE_DP.dp.roundToPx() }
 
+    // 从专辑 / 艺人页返回恢复信息卡：首次组合消费 VM 的 playerInfoRestore，只消费一次。
+    // （AppRoot 消费后会立刻把 infoInitiallyVisible 改回 false，所以只认进入时的快照 startedWithInfoRestore。）
+    val latestOnInfoRestoreConsumed by rememberUpdatedState(onInfoRestoreConsumed)
+    LaunchedEffect(Unit) {
+        if (startedWithInfoRestore) latestOnInfoRestoreConsumed()
+    }
     // 进入播放页：焦点落在根节点，此时按 OK 只呼出控制条，不切换播放。
     // 页面可能在淡入动画里，首帧焦点目标还没挂上，所以 1 秒内重试。
+    // 恢复信息卡时跳过：初始焦点由下面的信息卡焦点 effect 负责，不能先把焦点抢到根节点 / 封面行。
     LaunchedEffect(Unit) {
+        if (startedWithInfoRestore) return@LaunchedEffect
         if (coverFlowVisible && state.queue.isNotEmpty()) {
             // 预览 / 截图直接以队列页打开：焦点落当前播放曲的封面行，不抢到根节点。
             var attempts = 0
@@ -507,6 +612,8 @@ private fun PlayerScreenContent(
     }
     // 控制条重新呼出 / 封面流开关时统一归位焦点。
     LaunchedEffect(controlsVisible, coverFlowVisible) {
+        // 信息卡打开期间不归位焦点（恢复场景首帧也必须跳过：否则会把焦点抢回根节点 / 封面行）。
+        if (infoVisible) return@LaunchedEffect
         when {
             coverFlowVisible && controlsVisible -> {
                 // 队列页控制栏显示：进入队列页 / 暂停唤醒 → 上次浏览的封面卡片（刚进入时即当前曲）；
@@ -526,14 +633,75 @@ private fun PlayerScreenContent(
             else -> runCatching { playerFocus.requestFocus() }
         }
     }
+    // ---- 信息卡焦点 ----
+    val albumAvailable = infoAlbumAvailable(track)
+    val artistAvailable = infoArtistAvailable(track)
+
+    // 信息卡焦点 effect：只在「打开 / 切歌 / 按钮可用性变化」时重跑；故意不把 infoFocusTarget 放进 key——
+    // 用户 ↑/↓ 换按钮时 onFocusTarget 会改它，若放进 key 会重启 effect 又把焦点 request 回去（抢焦）。
+    // 内部读当时最新的 infoFocusTarget：当前目标仍可用就保持（不把已落在艺人上的焦点抢回专辑）；
+    // 不可用则回退另一颗；都不可用 → 根节点（卡片仍显示、Back 仍可关）。
+    LaunchedEffect(infoVisible, state.track?.guid, albumAvailable, artistAvailable) {
+        if (!infoVisible) return@LaunchedEffect
+        val current = infoFocusTarget
+        val target = when {
+            current == PlayerInfoTarget.Album && albumAvailable -> PlayerInfoTarget.Album
+            current == PlayerInfoTarget.Artist && artistAvailable -> PlayerInfoTarget.Artist
+            albumAvailable -> PlayerInfoTarget.Album
+            artistAvailable -> PlayerInfoTarget.Artist
+            else -> null
+        }
+        if (target != infoFocusTarget) infoFocusTarget = target
+        val requester = when (target) {
+            PlayerInfoTarget.Album -> infoAlbumFocus
+            PlayerInfoTarget.Artist -> infoArtistFocus
+            null -> null
+        }
+        if (requester == null) {
+            // 两颗按钮都不可用（canFocus=false）：焦点放回根节点，键由根节点的信息卡守卫处理。
+            runCatching { playerFocus.requestFocus() }.getOrDefault(false)
+            return@LaunchedEffect
+        }
+        // 卡片首帧可能还没挂上按钮节点：15 × 40ms 重试；requestFocus 返回 true 才算成功。
+        repeat(INFO_FOCUS_RETRY_COUNT) {
+            if (runCatching { requester.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            delay(INFO_FOCUS_RETRY_DELAY_MS)
+        }
+        // 15 次都失败（卡片节点未就绪 / 焦点系统不可用）：兜底把焦点放回根节点，至少保证 Back 可用。
+        // 只要卡片按钮拿到过焦点就不会走到这里（不会抢走卡片焦点）。
+        runCatching { playerFocus.requestFocus() }.getOrDefault(false)
+    }
+    // 关闭信息卡后焦点回「简介」：等 180ms 退场动画移除旧按钮，再 15 × 40ms 重试
+    // （控制栏 500ms 淡入期间「简介」节点已挂载但仍需容错）。
+    // 只以 focusIntroTick 为 key（同一 tick 只处理一次）：不能把 controlsVisible 放进 key——
+    // 否则关过一次卡片之后，控制栏 5s 自动收起再按键唤出时 effect 会重跑、把焦点从根节点抢到「简介」，
+    // 破坏 44.67「隐藏态首键只唤出、焦点在根节点」。等待期间若卡片又打开 / 控制栏被收起（如连按 Back），
+    // 分段检测后立即放弃，不与控制栏显隐 effect 抢焦。
+    LaunchedEffect(focusIntroTick) {
+        if (focusIntroTick == 0 || infoVisible || !controlsVisible || coverFlowVisible) return@LaunchedEffect
+        val waitMs = INFO_EXIT_MS.toLong()
+        var waited = 0L
+        while (waited < waitMs) {
+            val step = minOf(INFO_FOCUS_RETRY_DELAY_MS, waitMs - waited)
+            delay(step)
+            waited += step
+            if (infoVisible || !controlsVisible || coverFlowVisible) return@LaunchedEffect
+        }
+        repeat(INFO_FOCUS_RETRY_COUNT) {
+            if (infoVisible || !controlsVisible || coverFlowVisible) return@LaunchedEffect
+            if (runCatching { introFocus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            delay(INFO_FOCUS_RETRY_DELAY_MS)
+        }
+    }
     // 5 秒无操作自动收起控制条；任何按键 / 焦点移动都会重置计时。
     // 增益胶囊展开时 3s 到点（普通控制条仍是 5s）：先把实时档位回退到展开前（取消本次调整），
     // 再连同控制条一起收起；自动收回不 commit，只有 OK / 返回才落盘。
     // 暂停时控制条常驻不收起：到点仍自动收回增益胶囊，但不隐藏底部控制条。
-    LaunchedEffect(interactionEpoch, controlsVisible, coverFlowVisible, gainExpanded, state.isPlaying) {
+    LaunchedEffect(interactionEpoch, controlsVisible, coverFlowVisible, gainExpanded, state.isPlaying, infoVisible) {
         // 2026-12-30：队列页同样 5 秒自动收起（暂停常显）。
         // 44.66：保留最后浏览位置（browseIndex 不动），收起后焦点由焦点 effect 落回那张封面卡片，不再重置到当前曲。
-        if (controlsVisible) {
+        // 信息卡打开期间不自动收起；关卡片后 interactionEpoch 已 ++，重新按 5s 计时。
+        if (controlsVisible && !infoVisible) {
             val timeoutMs =
                 if (gainExpanded) PlayerMetrics.GAIN_IDLE_TIMEOUT_MS else PlayerMetrics.CHROME_IDLE_TIMEOUT_MS
             delay(timeoutMs)
@@ -628,7 +796,8 @@ private fun PlayerScreenContent(
                     // 队列页里也由根节点统一处理返回（44.66）：
                     //   焦点在封面卡片（控制栏可见 / 隐藏）→ 直接退出队列页回播放页（控制栏隐藏 + 根节点）；
                     //   焦点在控制栏（圆钮 / 队列按钮）→ 先收起控制栏，焦点回上次浏览的封面卡片，仍在队列页。
-                    return@onPreviewKeyEvent if (coverFlowVisible || controlsVisible || gainExpanded) {
+                    // 信息卡打开时也由根节点统一处理：先关卡片回控制栏（焦点回「简介」），不退出播放页。
+                    return@onPreviewKeyEvent if (coverFlowVisible || controlsVisible || gainExpanded || infoVisible) {
                         consumeBackKeyUp = true
                         if (gainExpanded) {
                             // 展开时「保存并收起」：控制条保持可见，焦点留在增益节点上。
@@ -662,9 +831,15 @@ private fun PlayerScreenContent(
                         }
 
                         playerRootFocused -> {
-                            consumeCenterKeyUp = true
-                            callbacks.onToggle()
-                            true
+                            // 信息卡打开时根节点不切换播放（两颗按钮都不可用时只显示信息）；
+                            // 焦点在卡片按钮上时 playerRootFocused=false，OK 原样交给卡片按钮。
+                            if (!infoVisible) {
+                                consumeCenterKeyUp = true
+                                callbacks.onToggle()
+                                true
+                            } else {
+                                false
+                            }
                         }
 
                         else -> false
@@ -678,6 +853,10 @@ private fun PlayerScreenContent(
                             revealControls()
                             true
                         } else if (!playerRootFocused) {
+                            false
+                        } else if (infoVisible) {
+                            // 信息卡打开：根节点不 seek（焦点在卡片按钮时由卡片处理 ↑↓；←→ 无动作）。
+                            // 不要在这里吞 ↑↓OK，否则卡片按钮收不到。
                             false
                         } else if (event.key == Key.DirectionLeft || event.key == Key.DirectionRight) {
                             callbacks.onSeekBy(if (event.key == Key.DirectionLeft) -10_000L else 10_000L)
@@ -766,11 +945,31 @@ private fun PlayerScreenContent(
             )
         }
 
-        // 2026-12-30：队列页也显示同一套底部控制栏（控制栏画在封面流之上，圆钮盖住卡片标签）。
+        // 2026-12-31：底部 scrim 从控制栏里抽出单独渲染——信息卡打开时控制栏隐藏，但渐变必须保留
+        // （参考图两图卡片外背景逐像素一致），所以按 `controlsVisible || infoVisible` 淡入淡出。
+        // 正常 5s 收起 / 队列页仍是 500 / 350ms；视觉与原先画在控制栏内完全一致。
         AnimatedVisibility(
-            visible = controlsVisible,
+            visible = controlsVisible || infoVisible,
             enter = fadeIn(animationSpec = tween(PlayerMetrics.CHROME_FADE_IN_MS, easing = FastOutSlowInEasing)),
             exit = fadeOut(animationSpec = tween(PlayerMetrics.CHROME_FADE_OUT_MS, easing = FastOutSlowInEasing)),
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+        ) {
+            PlayerChromeScrim()
+        }
+
+        // 2026-12-30：队列页也显示同一套底部控制栏（控制栏画在封面流之上，圆钮盖住卡片标签）。
+        // 信息卡打开时控制栏隐藏；退场缩短到 120ms，避免与卡片 220ms 淡入重叠出「半透明双栏」。
+        // 正常收起（5s 自动 / 队列页 / 返回）仍是 350ms。
+        AnimatedVisibility(
+            visible = controlsVisible && !infoVisible,
+            enter = fadeIn(animationSpec = tween(PlayerMetrics.CHROME_FADE_IN_MS, easing = FastOutSlowInEasing)),
+            exit = fadeOut(
+                animationSpec = if (infoVisible) {
+                    tween(durationMillis = INFO_BAR_EXIT_MS)
+                } else {
+                    tween(durationMillis = PlayerMetrics.CHROME_FADE_OUT_MS, easing = FastOutSlowInEasing)
+                },
+            ),
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
         ) {
             PlayerControlBar(
@@ -794,6 +993,7 @@ private fun PlayerScreenContent(
                 favoriteFocus = favoriteFocus,
                 lyricsFocus = lyricsFocus,
                 queueFocus = queueFocus,
+                introFocus = introFocus,
                 queueCoverFocus = coverRowFocus,
                 onInteraction = { interactionEpoch++ },
                 onSeekBy = { delta ->
@@ -811,6 +1011,7 @@ private fun PlayerScreenContent(
                 onOpenQueue = {
                     if (coverFlowVisible) closeQueueFlow() else enterCoverFlow()
                 },
+                onOpenInfo = ::openInfo,
                 onGainClick = {
                     if (gainExpanded) {
                         callbacks.onGainCommit()
@@ -822,6 +1023,34 @@ private fun PlayerScreenContent(
                     }
                 },
                 onGainStep = { delta -> callbacks.onGainStep(delta) },
+            )
+        }
+
+        // 2026-12-31 简介信息卡：画在控制栏之上、收藏提示之下；不画全屏遮罩（由 PlayerInfoSheet 负责卡片本体）。
+        // 淡入 220ms + 自下 48px 上移 260ms；退场 180ms 反向。打开期间控制栏隐藏但 controlsVisible 保持 true。
+        AnimatedVisibility(
+            visible = infoVisible,
+            enter = fadeIn(animationSpec = tween(INFO_ENTER_FADE_MS)) +
+                slideInVertically(animationSpec = tween(INFO_ENTER_SLIDE_MS, easing = FastOutSlowInEasing)) {
+                    infoSlidePx
+                },
+            exit = fadeOut(animationSpec = tween(INFO_EXIT_MS)) +
+                slideOutVertically(animationSpec = tween(INFO_EXIT_MS)) { infoSlidePx },
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            PlayerInfoSheet(
+                track = track,
+                durationMs = durationMs,
+                albumFocus = infoAlbumFocus,
+                artistFocus = infoArtistFocus,
+                previewFocused = infoPreviewFocus,
+                // 退场 180ms 期间旧按钮仍挂着（并按 Back 后焦点还可能在它上面）：卡片已关时忽略
+                // 迟到的获焦 / 点击回调，避免把 infoFocusTarget 写回旧目标或误跳专辑 / 艺人页。
+                onFocusTarget = { if (infoVisible) infoFocusTarget = it },
+                onAlbum = { if (infoVisible) callbacks.onOpenInfoAlbum() },
+                onArtist = { if (infoVisible) callbacks.onOpenInfoArtist() },
+                onInteraction = { interactionEpoch++ },
+                modifier = Modifier.fillMaxSize(),
             )
         }
 

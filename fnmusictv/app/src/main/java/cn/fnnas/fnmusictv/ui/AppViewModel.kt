@@ -25,6 +25,7 @@ import cn.fnnas.fnmusictv.player.PlayerController
 import cn.fnnas.fnmusictv.ui.components.ArtworkTone
 import cn.fnnas.fnmusictv.ui.player.FavoriteToast
 import cn.fnnas.fnmusictv.ui.player.FavoriteToastKind
+import cn.fnnas.fnmusictv.ui.player.PlayerInfoTarget
 import cn.fnnas.fnmusictv.ui.screens.AlbumMetrics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -64,6 +65,14 @@ data class LibraryScroll(val section: Int, val index: Int, val offset: Int)
  * - [focusKey]：点播的那一行 track guid；从「播放 / 播放全部」钮进播放页时为 null（返回落回按钮本身）。
  */
 data class PlayerReturn(val overlay: Overlay?, val index: Int, val offset: Int, val focusKey: String?)
+
+/**
+ * 播放页「简介」信息卡从专辑 / 艺人页返回时的恢复快照：
+ * - [focus]：返回播放页后信息卡初始聚焦的那颗按钮（就是刚才点开详情的那颗：前往专辑 / 前往艺人页面）。
+ * 由 [AppViewModel.playerInfoRestore] 持有；PlayerScreen 首帧按它显示信息卡并请求焦点，
+ * 随后通过 onInfoRestoreConsumed 消费（把 [AppViewModel.playerInfoRestore] 置回 null）。
+ */
+data class PlayerInfoRestore(val focus: PlayerInfoTarget)
 
 /**
  * 从首页点开卡片时的返回快照：被点卡的 key + 离开时的页面纵向滚动 + 四条横向行滚动。
@@ -363,6 +372,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * 逐级返回（专辑 → 播放页 → 专辑 → … → 艺人页）时始终保留，回到艺人页后由该页消费并移除。
      */
     var artistReturns by mutableStateOf<Map<String, ArtistReturn>>(emptyMap())
+
+    // —— 简介信息卡跳转的返回恢复（2026-12-31）——
+
+    /**
+     * 从播放页简介信息卡打开详情页时的返回上下文：
+     * - [overlay]：打开前的那一层（[back] 恢复时还原成它；null = 首页）；
+     * - [target]：本次打开的详情页（`Overlay.Album` / `Overlay.Artist`）；
+     * - [focus]：返回播放页后信息卡要聚焦的按钮；
+     * - [depth]：调用 openAlbum / openArtist 之后 `detailBackStack.size` 的值（目标页所在层）。
+     *   back() 只有在「当前 overlay 就是 target 且栈已退到 depth 这一层」时才恢复信息卡；
+     *   否则按正常层级退栈（例如从目标页再进艺人、又从艺人点进**同一张**专辑时，
+     *   overlay 也等于 target，但那是更深一层，不能误判成回到简介打开的那一页）。
+     */
+    private data class InfoReturn(
+        val overlay: Overlay?,
+        val target: Overlay,
+        val focus: PlayerInfoTarget,
+        val depth: Int,
+    )
+
+    /**
+     * 简介信息卡从专辑 / 艺人页返回时的恢复状态（公开读）：非 null = 播放页首帧显示信息卡、
+     * 焦点落在 [PlayerInfoRestore.focus]；PlayerScreen 消费后通过 onInfoRestoreConsumed 置回 null。
+     * 除 back() 恢复信息卡外，任何正常打开播放页 / 换根 / 关闭整页 / 登录退出路径都会清空。
+     */
+    var playerInfoRestore by mutableStateOf<PlayerInfoRestore?>(null)
+    private var infoReturn: InfoReturn? = null
+
+    /** 清掉「从简介跳到详情页」的返回上下文：离开这条返回路径时调用（back 恢复信息卡除外）。 */
+    private fun clearInfoReturn() {
+        infoReturn = null
+        playerInfoRestore = null
+    }
 
     var openPlayer by mutableStateOf(false)
     var toast by mutableStateOf<String?>(null)
@@ -726,6 +768,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // 返回快照只对记下它的那一页有效：从首页 / 搜索等尚未接入快照的入口起播时丢掉旧快照，
         // 避免旧详情页的快照留在 VM 里、之后重进时抢焦点。
         if (playerReturn?.overlay != overlay) playerReturn = null
+        // 正常起播（含从简介打开的专辑 / 艺人页里点播放）= 走正常播放页，不再恢复信息卡。
+        clearInfoReturn()
         player.playQueue(tracks, index, title = title)
         openPlayer = true
     }
@@ -759,6 +803,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openLogin() {
         loginFromSettings = true
         loginError = null
+        // 进登录页 = 离开当前页面：简介跳转的返回上下文作废（登录失败 / 返回后不能再恢复信息卡）。
+        clearInfoReturn()
         overlay = Overlay.Login
     }
 
@@ -766,6 +812,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun closeLogin() {
         loginError = null
         loginFromSettings = false
+        // 登录页回设置页同样是换根：简介跳转的返回上下文作废（与 openLogin 同口径，兜底）。
+        clearInfoReturn()
         overlay = Overlay.Settings
         nav = cn.fnnas.fnmusictv.ui.components.NavTarget.Settings
     }
@@ -830,6 +878,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         openPlayer = false
         playerReturn = null
         homeReturn = null
+        // 登录成功 = 换根：简介跳转的返回上下文作废（打开的详情页 / 旧 overlay 都不再有效）。
+        clearInfoReturn()
         artistReturns = emptyMap()
         onLoggedInLibrary()
         // 2026-12-28：手动登录成功后同样刷新一次播放计数快照（本进程内仅在冷启动 / 登录成功时各拉一次）。
@@ -875,6 +925,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             detailBackStack.clear()
             playerReturn = null
             homeReturn = null
+            // 退出登录 = 换根：简介跳转的返回上下文作废，避免重新登录后按旧上下文恢复信息卡。
+            clearInfoReturn()
             artistReturns = emptyMap()
             // 2026-12-28：退出登录清空播放计数，并让在途的旧请求结果失效（见 [refreshPlayCounts]）。
             playCountsRequest++
@@ -904,6 +956,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // 换根后旧详情页的返回快照不再适用（与 libraryFocusKey 同一类清理，避免陈旧快照抢焦点）。
         playerReturn = null
         homeReturn = null
+        // 简介跳转的返回上下文同样作废（含「正在播放」直接进播放页那条早退分支）。
+        clearInfoReturn()
         artistReturns = emptyMap()
         if (target == cn.fnnas.fnmusictv.ui.components.NavTarget.Library) {
             librarySection = 0
@@ -932,6 +986,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         detailBackStack.clear()
         // 换根后旧详情页的返回快照不再适用。
         playerReturn = null
+        // 换根（如首页 hero 打开根页）：简介跳转的返回上下文作废。
+        clearInfoReturn()
         artistReturns = emptyMap()
         this.overlay = overlay
         if (overlay is Overlay.Library) {
@@ -1005,6 +1061,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             detailLoading = false
         }
+    }
+
+    /**
+     * 播放页「简介」信息卡 →「前往专辑」：记下返回上下文（打开前的 overlay + 目标专辑页 + 信息卡聚焦按钮），
+     * 关闭播放页并打开专辑（过渡页 / 取色 / 请求全部沿用 [openAlbum]）；播放不中断。
+     * 返回时由 [back] 把播放页恢复出来并恢复信息卡（焦点回到「前往专辑」）；
+     * 之后从播放页关闭（openPlayer=false）时露出的还是打开简介前的那一层 [InfoReturn.overlay]。
+     * 注意：常规 [openAlbum] 不清 `infoReturn`（嵌套详情返回前不能误清），本函数也不清 `playerReturn`。
+     */
+    fun openAlbumFromInfo(guid: String) {
+        if (guid.isBlank()) return
+        val oldOverlay = overlay
+        openPlayer = false
+        openAlbum(guid)
+        // depth 在 openAlbum 之后取：此时目标页已压栈（打开前的 overlay 也在栈里），
+        // back() 只有退到这一层才恢复信息卡（防止从目标页再进更深页时误触发）。
+        infoReturn = InfoReturn(
+            overlay = oldOverlay,
+            target = Overlay.Album(guid),
+            focus = PlayerInfoTarget.Album,
+            depth = detailBackStack.size,
+        )
     }
 
     /**
@@ -1210,6 +1288,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * 播放页「简介」信息卡 →「前往艺人页面」：与 [openAlbumFromInfo] 完全对称，目标为艺人页，
+     * 返回后信息卡焦点回到「前往艺人页面」。空 guid 直接忽略（信息卡按钮不可用时不该走到这里）。
+     */
+    fun openArtistFromInfo(guid: String) {
+        if (guid.isBlank()) return
+        val oldOverlay = overlay
+        openPlayer = false
+        openArtist(guid)
+        // depth 在 openArtist 之后取：含义与 openAlbumFromInfo 相同（目标页所在层）。
+        infoReturn = InfoReturn(
+            overlay = oldOverlay,
+            target = Overlay.Artist(guid),
+            focus = PlayerInfoTarget.Artist,
+            depth = detailBackStack.size,
+        )
+    }
+
+    /**
      * 收起歌手过渡页：只清「当前这位」。否则先点 A 再点 B 时，A 的计时器 / 取色结果会把 B 的过渡页清掉或改色。
      */
     fun dismissArtistSplash(guid: String) {
@@ -1408,6 +1504,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** 单击返回键（AppRoot 的 BackHandler 调这个）：详情页退一级（专辑 / 歌手 / 歌单 → 打开它的那一页），
      *  根级页（资料库 / 新发现 / 搜索 / 设置 / 正在播放）回首页。 */
     fun back() {
+        // 从简介信息卡打开的专辑 / 艺人页：退到这次打开的那一层时不再继续退栈，而是回到播放页并恢复信息卡
+        // （overlay 还原为打开简介前的那一层，信息卡焦点落回刚才点的那颗按钮）。
+        // depth 防误判：从目标页再进艺人、又从艺人点进同一张专辑时 overlay 也等于 target，
+        // 但那是更深一层，应正常退栈（走下面的原逻辑）。
+        val info = infoReturn
+        if (info != null && overlay == info.target && detailBackStack.size == info.depth) {
+            infoReturn = null
+            overlay = detailBackStack.removeLastOrNull()
+            nav = navOf(overlay)
+            albumSplash = null
+            artistSplash = null
+            playerInfoRestore = PlayerInfoRestore(info.focus)
+            openPlayer = true
+            return
+        }
         val o = overlay ?: return
         if (o is Overlay.Album || o is Overlay.Artist || o is Overlay.Playlist) {
             if (detailBackStack.isEmpty()) {
@@ -1431,6 +1542,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // 否则资料库一回来就把焦点抢回卡片，顶栏滑块反而落到卡片上（两次按键几乎同时到时最明显）；
         // 清空还会让已在等待的还原协程随 LaunchedEffect 的键变化被取消。
         libraryFocusKey = null
+        // 简介跳转的返回上下文同样作废：落点是顶栏，不能再把页面 / 焦点带回播放页信息卡。
+        clearInfoReturn()
         // 详情页的播放返回快照同样作废：落点是顶栏，返回后不能再把焦点抢回旧行。
         playerReturn = null
         // 首页同样：双击返回的落点是顶栏「主页」，不能再把焦点还原到刚才点开的卡片。
@@ -1459,6 +1572,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun goHomeByNav() {
         homeReturn = null
+        // 顶栏「主页」入口 = 换根：简介跳转的返回上下文作废（closeOverlay 内还会再清一次，显式保险）。
+        clearInfoReturn()
         closeOverlay()
     }
 
@@ -1466,6 +1581,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         detailBackStack.clear()
         // 关闭整页（根级页 / 详情页退到首页）时丢弃播放返回快照，避免陈旧落点。
         playerReturn = null
+        // 从简介信息卡打开的详情页到此结束：返回上下文作废（之后同一详情页返回不再恢复信息卡）。
+        clearInfoReturn()
         // homeReturn 故意不在这里清：返回键 / 关闭播放页 / 详情返回回首页要还原首页卡片；
         // 顶栏「主页」入口走 goHomeByNav()，先清 homeReturn 再调本函数。
         artistReturns = emptyMap()

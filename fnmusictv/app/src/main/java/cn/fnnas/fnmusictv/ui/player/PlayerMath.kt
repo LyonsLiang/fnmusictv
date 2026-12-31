@@ -97,4 +97,30 @@ object PlayerMath {
         if (durationMs <= 0L) return 0L
         return (durationMs.toDouble() * fraction.coerceIn(0f, 1f)).toLong().coerceIn(0L, durationMs)
     }
+
+    /**
+     * 播放页「简介」信息卡的中文时长（2026-12-31 用户确认口径）。
+     *
+     * 规则：
+     *  - `4 分钟 48 秒钟`；不足 1 分钟只写秒：`48 秒钟`；
+     *  - 整分钟省略秒：`4 分钟`（240_000ms）；≥1 小时：`1 小时 2 分钟 3 秒钟`；
+     *  - 零的中间单位省略（`1 小时 3 秒钟`、`1 小时 2 分钟`），只写非零单位；
+     *  - 按整秒**向下取整**（不足 1 秒的零头丢弃）：245_000ms → `4 分钟 5 秒钟`；
+     *  - 0、负数、以及取整后为 0 秒（1..999ms，等同于未知时长）都返回 null，信息卡据此隐藏时长行。
+     *
+     * 单位之间用单个半角空格分隔；秒数一律带「秒钟」而不是「秒」。
+     */
+    fun formatChineseDuration(ms: Long): String? {
+        if (ms <= 0L) return null
+        val totalSeconds = ms / 1000L
+        if (totalSeconds <= 0L) return null
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        val parts = ArrayList<String>(3)
+        if (hours > 0L) parts += "$hours 小时"
+        if (minutes > 0L) parts += "$minutes 分钟"
+        if (seconds > 0L) parts += "$seconds 秒钟"
+        return parts.joinToString(" ").ifEmpty { null }
+    }
 }

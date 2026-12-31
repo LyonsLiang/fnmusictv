@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import cn.fnnas.fnmusictv.data.CoverLoader
 import cn.fnnas.fnmusictv.ui.components.StretchedText
@@ -122,6 +123,8 @@ fun PlayerBackdrop(backdrop: Color, modifier: Modifier = Modifier) {
 /**
  * 没有封面时的占位：氛围色压暗后的底板 + 曲名首字。
  * 尺寸/字号与回声台的 `PlayerArtworkPlaceholder` 相同（64sp @ density 2 = 128px）。
+ *
+ * @param fontSize 首字字号，默认 128sp（播放页 540 封面）；简介信息卡的 204 缩略图传约 60sp。
  */
 @Composable
 fun PlayerArtworkPlaceholder(
@@ -129,13 +132,14 @@ fun PlayerArtworkPlaceholder(
     accent: Color,
     modifier: Modifier,
     shape: Shape,
+    fontSize: TextUnit = 128.sp,
 ) {
     val background = lerp(accent, PlayerColors.Background, 0.58f)
     Box(modifier.clip(shape).background(background), contentAlignment = Alignment.Center) {
         StretchedText(
             text.take(1).ifBlank { "音" },
             color = PlayerColors.Text.copy(alpha = 0.9f),
-            fontSize = 128.sp,
+            fontSize = fontSize,
             fontWeight = FontWeight.Bold,
             fontFamily = PlayerFontFamily,
         )

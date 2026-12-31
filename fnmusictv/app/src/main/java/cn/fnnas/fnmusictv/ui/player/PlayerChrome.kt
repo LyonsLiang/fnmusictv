@@ -66,6 +66,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -92,7 +93,8 @@ private val FocusContentColor = Color(0xFF1D1A18)
  *    焦点节点固定为 70×234 槽，展开/收起不换节点、焦点不丢；
  *  - 进度条下方：常显大胶囊内嵌左「歌词」/ 右「播放队列」两个焦点节点；歌词选中时才显示小胶囊，
  *    右侧打开现有队列封面流；
- *  - 进度条与时间左右各留 80px，与三圆 / 胶囊右缘对齐；左下角「简介」不实现。
+ *  - 进度条与时间左右各留 80px，与三圆 / 胶囊右缘对齐；
+ *  - 左下角「简介」（118×66 @ (80,960)）：仅播放页显示，打开信息卡；队列页隐藏且不参与焦点链。
  *
  * 进度位置以取值函数传入，只在绘制/摆放相里读，逐帧前进不会触发重组。
  */
@@ -119,6 +121,8 @@ fun PlayerControlBar(
     gainFocus: FocusRequester,
     lyricsFocus: FocusRequester,
     queueFocus: FocusRequester,
+    /** 播放页「简介」入口的焦点节点（队列页隐藏、不挂载）。 */
+    introFocus: FocusRequester,
     /**
      * 队列页里圆钮行按 ↑ 的去向：回到「上次浏览/落在的那张封面卡片」（browseIndex 指向的卡，44.66）。
      * 播放页传什么都不生效（up 仍是 Cancel）；每次进入队列页由 PlayerScreen 的 browseIndex 决定落点。
@@ -132,6 +136,8 @@ fun PlayerControlBar(
     onToggleLyrics: () -> Unit,
     onSelectPlayMode: (PlayMode) -> Unit,
     onOpenQueue: () -> Unit,
+    /** 播放页左下角「简介」：打开信息卡（队列页不显示入口，不会触发）。 */
+    onOpenInfo: () -> Unit,
     onGainClick: () -> Unit,
     onGainStep: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -160,15 +166,6 @@ fun PlayerControlBar(
     val latestOnSeek = rememberUpdatedState(onSeekBy)
     val latestOnInteraction = rememberUpdatedState(onInteraction)
 
-    // 渐变 Brush 缓存在重组之外，避免每次重组重建 SkShader、整条全宽渐变重画。
-    val scrim = remember {
-        Brush.verticalGradient(
-            0f to Color.Transparent,
-            0.38f to Color(0x2B090D0C),
-            1f to Color(0xA3090D0C),
-        )
-    }
-
     val elapsedLabel by remember { derivedStateOf { PlayerMath.formatTime(latestPosition.value()) } }
     val remainingLabel by remember(durationMs) {
         derivedStateOf { "-" + PlayerMath.formatTime((durationMs - latestPosition.value()).coerceAtLeast(0L)) }
@@ -177,8 +174,7 @@ fun PlayerControlBar(
     Box(
         modifier
             .fillMaxWidth()
-            .height(PlayerMetrics.BAR_HEIGHT.dp)
-            .background(scrim),
+            .height(PlayerMetrics.BAR_HEIGHT.dp),
     ) {
         Box(Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = PlayerMetrics.BAR_PADDING_H.dp)) {
             // 圆钮列：译文 / 随机播放 / 列表循环 / 单曲循环 / 收藏 / 音频增益（竖胶囊）。
@@ -499,6 +495,7 @@ fun PlayerControlBar(
                 queuePage = queuePage,
                 lyricsFocus = lyricsFocus,
                 queueFocus = queueFocus,
+                introFocus = introFocus,
                 upFocus = progressFocus,
                 queueUpFocus = queueTabUpFocus,
                 onInteraction = onInteraction,
@@ -508,7 +505,120 @@ fun PlayerControlBar(
                     .align(Alignment.TopEnd)
                     .offset(y = PlayerMetrics.PILL_TOP.dp),
             )
+
+            // 左下角「简介」：仅播放页显示（队列页隐藏，队列页焦点链 / 返回层级完全不变）。
+            if (!queuePage) {
+                PlayerIntroPill(
+                    focusRequester = introFocus,
+                    rightFocus = lyricsFocus,
+                    upFocus = progressFocus,
+                    onInteraction = onInteraction,
+                    onOpenInfo = onOpenInfo,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset(y = PlayerIntroMetrics.TOP_IN_BAR.dp),
+                )
+            }
         }
+    }
+}
+
+/**
+ * 底部控制栏 300 高全宽渐变。
+ *
+ * 2026-12-31 从 [PlayerControlBar] 抽出：信息卡打开时控制栏本身隐藏，但这层渐变必须保留
+ * （参考图两图卡片外背景逐像素一致），所以由 PlayerScreen 单独按 `controlsVisible || infoVisible`
+ * 淡入淡出（500 / 350ms）渲染。视觉与原先画在栏内完全一致。
+ */
+@Composable
+fun PlayerChromeScrim(modifier: Modifier = Modifier) {
+    // 渐变 Brush 缓存在重组之外，避免每次重组重建 SkShader、整条全宽渐变重画。
+    val scrim = remember {
+        Brush.verticalGradient(
+            0f to Color.Transparent,
+            0.38f to Color(0x2B090D0C),
+            1f to Color(0xA3090D0C),
+        )
+    }
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(PlayerMetrics.BAR_HEIGHT.dp)
+            .background(scrim),
+    )
+}
+
+/** 播放页「简介」按钮几何（2026-12-31 参考图实测）：118×66 @ (80,960)，圆角 33。 */
+private object PlayerIntroMetrics {
+    const val WIDTH = 118f
+    const val HEIGHT = 66f
+    const val RADIUS = 33f
+    /** 圆角 / 字号：参考图「简介」约 30sp 白字，字形 56×27 居中。 */
+    const val TEXT_SIZE = 30f
+    const val TEXT_LINE_HEIGHT = 36f
+    /** 按钮顶相对控制栏顶（780）的偏移：960 − 780 = 180。 */
+    const val TOP_IN_BAR = 180f
+    /** 未聚焦底：白 8%。 */
+    const val UNFOCUSED_ALPHA = 0.08f
+}
+
+/**
+ * 播放页左下角「简介」胶囊按钮。
+ *
+ * 未聚焦：白 8% 圆角底 + [PlayerColors.Text] 白字；聚焦：与同栏控件一致的 #F5F2EC 白底 + #1D1A18 深字。
+ * 焦点链：→ 歌词 tab；↑ 进度条；↓ / ← = Cancel（不循环、不出页面）。
+ * OK / 点击 → onInteraction + onOpenInfo；聚焦也回调 onInteraction（续期控制栏）。
+ */
+@Composable
+private fun PlayerIntroPill(
+    focusRequester: FocusRequester,
+    rightFocus: FocusRequester,
+    upFocus: FocusRequester,
+    onInteraction: () -> Unit,
+    onOpenInfo: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier
+            .size(PlayerIntroMetrics.WIDTH.dp, PlayerIntroMetrics.HEIGHT.dp)
+            .clip(RoundedCornerShape(PlayerIntroMetrics.RADIUS.dp))
+            .background(
+                if (focused) FocusContainerColor else Color.White.copy(alpha = PlayerIntroMetrics.UNFOCUSED_ALPHA),
+            )
+            .focusProperties {
+                up = upFocus
+                down = FocusRequester.Cancel
+                left = FocusRequester.Cancel
+                right = rightFocus
+            }
+            .focusRequester(focusRequester)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onInteraction()
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {
+                onInteraction()
+                onOpenInfo()
+            }
+            .semantics { contentDescription = "简介" }
+            .testTag("playerIntro"),
+        contentAlignment = Alignment.Center,
+    ) {
+        StretchedText(
+            "简介",
+            color = if (focused) FocusContentColor else PlayerColors.Text,
+            fontSize = PlayerIntroMetrics.TEXT_SIZE.sp,
+            lineHeight = PlayerIntroMetrics.TEXT_LINE_HEIGHT.sp,
+            fontFamily = PlayerFontFamily,
+            fontWeight = FontWeight(500),
+            latinWeightOverride = FontWeight(500),
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
@@ -530,6 +640,8 @@ private fun PlayerLyricsQueuePill(
     queuePage: Boolean,
     lyricsFocus: FocusRequester,
     queueFocus: FocusRequester,
+    /** 播放页里歌词 tab 的 ← 去向：左下角「简介」；队列页里仍为 Cancel。 */
+    introFocus: FocusRequester,
     upFocus: FocusRequester,
     queueUpFocus: FocusRequester,
     onInteraction: () -> Unit,
@@ -565,7 +677,8 @@ private fun PlayerLyricsQueuePill(
                 .focusProperties {
                     up = upFocus
                     down = FocusRequester.Cancel
-                    left = FocusRequester.Cancel
+                    // 播放页：歌词 ← → 简介；队列页不显示简介，保持 Cancel。
+                    left = if (queuePage) FocusRequester.Cancel else introFocus
                     right = if (queuePage) FocusRequester.Cancel else queueFocus
                     // 队列页里歌词 tab 灰显、不可聚焦。
                     canFocus = !queuePage

@@ -12,11 +12,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import cn.fnnas.fnmusictv.data.Artist
 import cn.fnnas.fnmusictv.data.LyricLine
+import cn.fnnas.fnmusictv.data.Track
 import cn.fnnas.fnmusictv.player.PlayMode
 import cn.fnnas.fnmusictv.ui.components.NavTarget
 import cn.fnnas.fnmusictv.ui.player.FavoriteToast
 import cn.fnnas.fnmusictv.ui.player.FavoriteToastKind
+import cn.fnnas.fnmusictv.ui.player.PlayerInfoTarget
 import cn.fnnas.fnmusictv.ui.screens.AlbumScreen
 import cn.fnnas.fnmusictv.ui.screens.ArtistScreen
 import cn.fnnas.fnmusictv.ui.screens.HomeCallbacks
@@ -25,6 +28,14 @@ import cn.fnnas.fnmusictv.ui.screens.PlayerCallbacks
 import cn.fnnas.fnmusictv.ui.screens.PlayerScreen
 import cn.fnnas.fnmusictv.ui.screens.PlayerUiState
 import cn.fnnas.fnmusictv.ui.theme.Palette
+
+/** 2026-12-31 简介信息卡预览曲：原来你什么都不要 / 张惠妹 / 4:48 / 无封面（走占位封面）。 */
+private fun infoPreviewTrack(): Track = MockData.referenceTrack.copy(
+    title = "原来你什么都不要",
+    artists = listOf(Artist(guid = "a-info", name = "张惠妹", coverId = null)),
+    durationMs = 288_000L,
+    coverId = null,
+)
 
 /** 仅 debug 包：按 intent extra 渲染指定页面，用于离线截图比对。 */
 class PreviewActivity : ComponentActivity() {
@@ -117,6 +128,92 @@ class PreviewActivity : ComponentActivity() {
                             onToggleFavorite = {},
                             onSelectQueueIndex = {},
                         ),
+                    )
+
+                    // 2026-12-31 简介信息卡（参考图 default / clicked）：播放页 + 信息卡打开 + 专辑聚焦。
+                    // 曲目：原来你什么都不要 / 张惠妹 / 4:48 / 无封面；歌词沿用参考歌词。
+                    "playerinfo" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = infoPreviewTrack(),
+                            lyrics = MockData.referenceLyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 2,
+                            positionMs = { 3_000L },
+                            durationMs = 288_000L,
+                            isPlaying = true,
+                            playMode = PlayMode.ListLoop,
+                        ),
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onSelectPlayMode = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                        chromeInitiallyVisible = true,
+                        infoInitiallyVisible = true,
+                        infoInitialFocus = PlayerInfoTarget.Album,
+                        infoPreviewFocus = PlayerInfoTarget.Album,
+                    )
+
+                    // 同上，艺人按钮聚焦（参考图 clicked）。初始焦点也指向艺人，避免真机预览时
+                    // 逻辑焦点在专辑、视觉聚焦在艺人（两处同时高亮）。
+                    "playerinfoartist" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = infoPreviewTrack(),
+                            lyrics = MockData.referenceLyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 2,
+                            positionMs = { 3_000L },
+                            durationMs = 288_000L,
+                            isPlaying = true,
+                            playMode = PlayMode.ListLoop,
+                        ),
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onSelectPlayMode = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                        chromeInitiallyVisible = true,
+                        infoInitiallyVisible = true,
+                        infoInitialFocus = PlayerInfoTarget.Artist,
+                        infoPreviewFocus = PlayerInfoTarget.Artist,
+                    )
+
+                    // 信息卡：无专辑、无艺人 → 两颗按钮灰掉不可选，卡片仍弹出（只显示信息，Back 可关）。
+                    "playerinfodisabled" -> PlayerScreen(
+                        state = PlayerUiState(
+                            track = infoPreviewTrack().copy(album = null, artists = emptyList()),
+                            lyrics = MockData.referenceLyrics,
+                            queue = MockData.tracks,
+                            queueIndex = 2,
+                            positionMs = { 3_000L },
+                            durationMs = 288_000L,
+                            isPlaying = true,
+                            playMode = PlayMode.ListLoop,
+                        ),
+                        callbacks = PlayerCallbacks(
+                            onToggle = {},
+                            onNext = {},
+                            onPrevious = {},
+                            onSeekBy = {},
+                            onSeekTo = {},
+                            onSelectPlayMode = {},
+                            onToggleFavorite = {},
+                            onSelectQueueIndex = {},
+                        ),
+                        chromeInitiallyVisible = true,
+                        infoInitiallyVisible = true,
+                        infoInitialFocus = null,
+                        infoPreviewFocus = null,
                     )
 
                     "playerchrome" -> PlayerScreen(

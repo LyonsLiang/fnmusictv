@@ -80,6 +80,16 @@ class HomeScreenshotTest {
     @Test
     fun renderPlayerLyricsOff() = render("playerlyricsoff")
 
+    // 2026-12-31 播放页「简介」信息卡：专辑聚焦 / 艺人聚焦 / 两个按钮都禁用（无专辑无艺人）。
+    @Test
+    fun renderPlayerInfo() = render("playerinfo", 800)
+
+    @Test
+    fun renderPlayerInfoArtist() = render("playerinfoartist", 800)
+
+    @Test
+    fun renderPlayerInfoDisabled() = render("playerinfodisabled", 800)
+
     @Test
     fun renderSettings() = render("settings", 3000)
 
