@@ -312,6 +312,12 @@ fun ArtistScreen(
     }
     // 第二行歌曲的「下一段」：代表专辑第一张；没有代表专辑就落专辑横排第一张。
     val nextSectionFocus = featuredFirstFocus ?: albumFirstFocus
+    // 2026-12-31（44.70）：第二行第一首按 ↑ 不能复用 nextSectionFocus。
+    // 有代表专辑时仍回代表专辑第一张（参考 7→8）；没有代表专辑时回同列第一行第一首。
+    // 旧实现复用 nextSectionFocus，无代表专辑时它会退化成 albumFirstFocus，
+    // 于是第二行第一首 ↑ 落到专辑行，而专辑卡默认几何 ↑ 又正好取到正上方的第二行第一首，
+    // 形成「专辑行第一张 ↔ 第二行第一首」两步循环，从底部按 ↑ 永远回不到第一行第一首（TWICE 真机实测）。
+    val secondRowUpFocus = featuredFirstFocus ?: songFirstFocus
     // 代表专辑按 ↑：参考 6→7 落歌曲排行第二行第一首（没有第二行时退回第一首）。
     val featuredUpFocus = if (featuredRowVisible) songSecondFocus ?: songFirstFocus else null
     // 2026-12-29（返回路径修复）：参考 1→9 只定义了 7→8（第二行第一首 ↑ → 代表专辑左卡），
@@ -491,7 +497,8 @@ fun ArtistScreen(
                             state = rankRowState,
                             focusFor = { guid -> cardFocus[guid] },
                             firstRowUpFocus = playFocus,
-                            secondRowFocus = nextSectionFocus,
+                            secondRowUpFocus = secondRowUpFocus,
+                            nextSectionFocus = nextSectionFocus,
                             onFocused = { row -> focusSongCard(row) },
                             onPlayAll = { index ->
                                 val track = songs.getOrNull(index)
@@ -601,7 +608,8 @@ private fun RankGrid(
     state: LazyListState,
     focusFor: (String) -> FocusRequester?,
     firstRowUpFocus: FocusRequester? = null,
-    secondRowFocus: FocusRequester? = null,
+    secondRowUpFocus: FocusRequester? = null,
+    nextSectionFocus: FocusRequester? = null,
     onFocused: (Int) -> Unit,
     onPlayAll: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -660,16 +668,22 @@ private fun RankGrid(
                             focusRequester = focusFor(track.guid),
                             // 2026-12-29 参考 1→9：第一行 ↑ → 顶部播放圆钮、↓ → 同列第二行；
                             // 第二行 ↓ → 下一段（代表专辑第一张 / 无则专辑横排第一张），
-                            // 第二行第一首 ↑ → 代表专辑第一张（参考 7→8）、其余列 ↑ → 同列第一行。
+                            // 第二行第一首 ↑ → 代表专辑第一张（参考 7→8；无代表专辑时回同列第一行第一首，
+                            // 2026-12-31 修复：不再复用 down 目标，否则会与专辑行形成循环）、
+                            // 其余列 ↑ → 同列第一行。
                             upFocus = if (isBottom) {
-                                if (columnIndex == 0) secondRowFocus else top?.let { focusFor(it.guid) }
+                                if (columnIndex == 0) {
+                                    secondRowUpFocus ?: top?.let { focusFor(it.guid) }
+                                } else {
+                                    top?.let { focusFor(it.guid) }
+                                }
                             } else {
                                 firstRowUpFocus
                             },
                             downFocus = if (isBottom) {
-                                secondRowFocus
+                                nextSectionFocus
                             } else {
-                                bottom?.let { focusFor(it.guid) } ?: secondRowFocus
+                                bottom?.let { focusFor(it.guid) } ?: nextSectionFocus
                             },
                             onFocused = {
                                 onFocused(if (isBottom) 1 else 0)
