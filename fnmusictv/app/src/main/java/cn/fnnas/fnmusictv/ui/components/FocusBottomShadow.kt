@@ -11,7 +11,6 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.clipRect
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -33,8 +32,11 @@ import kotlin.math.roundToInt
  * （峰值只到 layer1 的 0.32；预烘焙到软件位图后为 0.42 / 长尾约 43px）——所以必须预烘焙。
  *
  * 按钮节点必须是圆形 / 胶囊（圆角 = min(宽, 高) / 2；控制栏圆钮、专辑播放胶囊 / 圆钮、简介、歌词/队列 tab
- * 均满足）。绘制时用 EvenOdd Path 把按钮外形从投影里挖掉，半透明白的聚焦底（专辑播放胶囊 34%、
- * 增益展开轨道 8%）不会被投影透入；整张位图按 `progress` 透明度淡入淡出（与曲目胶囊一致）。
+ * 均满足）。绘制时用 EvenOdd Path 把按钮外形从投影里挖掉，半透明白的聚焦底（专辑播放胶囊 34%）
+ * 不会被投影透入；整张位图按 `progress` 透明度淡入淡出（与曲目胶囊一致）。
+ *
+ * 2026-12-31：音频增益（70×70 ↔ 70×234 竖胶囊）按用户要求**去掉阴影**，不接入本 Modifier；
+ * 原先为高度动画准备的 `focusBottomShadowTall` 随之删除，其余按钮仍用 `focusBottomShadow`。
  */
 internal object FocusBottomShadow {
     val CSS_LAYERS = listOf(
@@ -96,43 +98,6 @@ internal fun Modifier.focusBottomShadow(
             topLeft = Offset(shadow.offsetX.toFloat(), shadow.offsetY.toFloat()),
             alpha = p,
         )
-    }
-}
-
-/**
- * 高度会动画变化的竖胶囊（音频增益 70×70 ↔ 70×234）专用：用一张 70×234 的预烘焙阴影，
- * 底部对齐当前胶囊底边，并裁掉当前胶囊顶以上的部分（234 胶囊的顶部光晕不会提前出现）。
- * 阴影的下方 / 两侧与当前胶囊高度一致；顶部那一点 0.05 级光晕在未完全展开时被裁掉（可忽略）。
- */
-internal fun Modifier.focusBottomShadowTall(
-    progress: () -> Float,
-    shadow: CssShadowImage,
-    shadowCapsuleHeight: Float,
-): Modifier = drawBehind {
-    val p = progress().coerceIn(0f, 1f)
-    if (p <= 0.001f) return@drawBehind
-    val width = size.width
-    val height = size.height
-    if (width <= 0f || height <= 0f) return@drawBehind
-    val radius = min(width, height) * 0.5f
-    // 未完全展开时裁掉 234 胶囊的顶部光晕（它不该提前出现在当前胶囊上方）；完全展开时保留顶部光晕。
-    val clipTop = if (height >= shadowCapsuleHeight - 0.5f) -2000f else 0f
-    clipPath(buttonOutsidePath(width, height, radius)) {
-        clipRect(
-            left = -2000f,
-            top = clipTop,
-            right = width + 2000f,
-            bottom = height + 2000f,
-        ) {
-            drawImage(
-                image = shadow.image,
-                topLeft = Offset(
-                    shadow.offsetX.toFloat(),
-                    height - shadowCapsuleHeight + shadow.offsetY,
-                ),
-                alpha = p,
-            )
-        }
     }
 }
 

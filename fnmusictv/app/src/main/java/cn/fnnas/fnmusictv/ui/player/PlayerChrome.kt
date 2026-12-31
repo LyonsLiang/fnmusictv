@@ -76,7 +76,6 @@ import cn.fnnas.fnmusictv.player.PlayMode
 import cn.fnnas.fnmusictv.ui.components.FocusBottomShadow
 import cn.fnnas.fnmusictv.ui.components.StretchedText
 import cn.fnnas.fnmusictv.ui.components.focusBottomShadow
-import cn.fnnas.fnmusictv.ui.components.focusBottomShadowTall
 import cn.fnnas.fnmusictv.ui.components.rememberFocusShadow
 import kotlin.math.roundToInt
 
@@ -140,7 +139,7 @@ fun PlayerControlBar(
     queueCoverFocus: FocusRequester,
     /** 信息卡打开、控制栏正在退场时（120ms）为 true：期间命中控制栏节点的按键一律吞掉。 */
     infoOpeningGuard: Boolean = false,
-    /** 仅预览 / 截图用：强制某颗按钮显示聚焦终态（含底部阴影）；正常为 null。 */
+    /** 仅预览 / 截图用：强制某颗按钮显示聚焦终态（非音频增益按钮含底部阴影；音频增益无阴影）；正常为 null。 */
     previewFocused: PlayerControlPreviewFocus? = null,
     onInteraction: () -> Unit,
     onSeekBy: (Long) -> Unit,
@@ -858,7 +857,7 @@ fun audioGainLabel(level: Int): String =
  *   逐次生效；焦点不离开节点。OK/Enter 不在这里处理，继续落到 clickable；Back 交 PlayerScreen 根节点。
  * - 展开/收起由同一个 expandProgress 驱动：胶囊高度、顶部圆暗化、收起态底色叠加、填充高度与
  *   0 档图标颜色一起过渡；填充在展开过程中从 0 长到 234 × level/20。
- * - 聚焦时可视胶囊下方带柔和底部投影（2026-12-31）；收起 / 展开都跟随可视胶囊高度。
+ * - 聚焦时**不加**焦点底部投影（2026-12-31 用户要求「音频增益的阴影去掉」；收起 / 展开都不加）。
  */
 @Composable
 private fun GainCapsuleButton(
@@ -877,16 +876,6 @@ private fun GainCapsuleButton(
 ) {
     var focused by remember { mutableStateOf(false) }
     val active = focused || previewFocused
-    val shadowProgress = animateFloatAsState(
-        targetValue = if (active) 1f else 0f,
-        animationSpec = tween(FocusBottomShadow.FADE_MS),
-        label = "gainFocusShadow",
-    )
-    val shadow = rememberFocusShadow(
-        PlayerMetrics.GAIN_CAPSULE_WIDTH,
-        PlayerMetrics.GAIN_CAPSULE_HEIGHT,
-        PlayerMetrics.GAIN_CAPSULE_RADIUS,
-    )
     // 长按方向键会连续触发；回调用 rememberUpdatedState 取最新值，避免持有一帧前的回调。
     val latestOnInteraction = rememberUpdatedState(onInteraction)
     val latestOnStep = rememberUpdatedState(onStep)
@@ -986,11 +975,6 @@ private fun GainCapsuleButton(
             Modifier
                 .width(PlayerMetrics.GAIN_CAPSULE_WIDTH.dp)
                 .height(capsuleHeight.dp)
-                .focusBottomShadowTall(
-                    progress = { if (previewFocused) 1f else shadowProgress.value },
-                    shadow = shadow,
-                    shadowCapsuleHeight = PlayerMetrics.GAIN_CAPSULE_HEIGHT,
-                )
                 .clip(RoundedCornerShape(PlayerMetrics.GAIN_CAPSULE_RADIUS.dp))
                 .background(trackColor),
         ) {

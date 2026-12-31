@@ -210,7 +210,7 @@ fun PlayerScreen(
     infoInitialFocus: PlayerInfoTarget? = null,
     /** 仅预览截图：强制某颗按钮显示聚焦态（Robolectric 持焦不可靠）；正常为 null。 */
     infoPreviewFocus: PlayerInfoTarget? = null,
-    /** 仅预览截图：强制控制栏某颗按钮显示聚焦终态（含底部阴影）；正常为 null。 */
+    /** 仅预览截图：强制控制栏某颗按钮显示聚焦终态（非音频增益按钮含底部阴影；音频增益无阴影）；正常为 null。 */
     controlPreviewFocus: PlayerControlPreviewFocus? = null,
     /** 消费 VM 的 playerInfoRestore：仅在 infoInitiallyVisible=true 的首次组合调用一次。 */
     onInfoRestoreConsumed: () -> Unit = {},
