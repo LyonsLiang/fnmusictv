@@ -3382,6 +3382,31 @@ adb -s 192.168.6.182:5555 shell "pidof com.miui.hybrid.tv; dumpsys window window
 
 ---
 
+### 2027-01-01（第三轮）：歌手页「底部专辑行 ↑ 回代表专辑」卡两下（LazyColumn cache window）
+
+**用户报告（2027-01-01）**：「艺人页从最底部的专辑挪到上面的代表专辑，会卡顿两下排查一下」。
+
+**复现**（陶喆页，adb gfxinfo framestats + uiautomator；agent 诊断，非用户验收）：
+- 焦点在底部专辑行第一张 `[80,344][400,765]`，按 ↑ 后落代表专辑左卡 `[55,238][1265,843]`；
+- gfxinfo 只渲染 6 帧：**一帧主线程 46.9ms / 帧总 74.0ms，下一帧 69.3ms**（丢 vsync）→ 两帧卡顿 = 用户说的「卡两下」；
+- 对照：代表专辑 ↓ 专辑行 9 帧 / janky 1（31ms）/ 50th 15ms，页面绘制本身正常。
+
+**根因**：上移时纵向滚动要跨过「歌曲排行」；排行 item 在视口外已被 `LazyColumn` 回收，滚回来那一帧要同步重新组合 `RankGrid`（8 张歌曲卡 + 内层 LazyRow 测量）→ 主线程 46.9ms。
+
+**修法**（`ui/screens/ArtistScreen.kt`）：外层 `LazyColumn` 的 `rememberLazyListState` 加 `cacheWindow = LazyLayoutCacheWindow(ahead = 700.dp, behind = 1800.dp)`（常量 `ARTIST_CACHE_AHEAD` / `ARTIST_CACHE_BEHIND`），把视口上方的标题 / 歌曲排行 / 代表专辑 / 专辑头留在预组合缓存，上移直接复用；布局、焦点链、动画、背景都不改。
+
+**验证（agent 测量，release + AOT，1920×1080）**：
+- 修后连续 4 次「专辑行 ↑ 代表专辑」：9 帧、janky 1–2 帧（31–40ms）、50th 17–18ms、主线程最大 13.7ms（修前 46.9ms）；焦点仍落代表专辑左卡。
+- 对照下移（代表专辑 → 专辑行）：10 帧、janky 1、50th 15ms、GPU≈12ms。
+- 边界 1：测量中途电视屏保休眠一次（`mWakefulness=Asleep`），唤醒后重测；临时 `stay_on_while_plugged_in=7`，结束后已恢复 0。
+- 边界 2（未改）：跨背景淡入的「歌曲第二行 ↑ 代表专辑」路径实测 20 帧 / 50th 34ms / janky 2（10%），是既有 600ms 背景交叉淡入开销，与本轮修复无关。
+
+**测试**：全量 **53 个测试类 / 372 例 = 370 通过 + 2 跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`），0 失败 / 0 错误；未新增单测（Compose cache window / 帧时序无法在 Robolectric 验证）。
+
+**测试包**：`_work/apk/fnmusictv-0.1.2-artist-jank-fix-2027-01-01.apk`（**24,608,651 bytes**，SHA-256 `17a7e91af561b960e67fc52053ec39582a0afb994c7153e077f7457116f6dc1f`，release / 0.1.2 / vc3，含本轮到目前全部改动 + 之前未提交的设置页「检查更新」改动）；已装电视（`192.168.6.182:5555`）+ `cmd package compile -m speed -f` 成功、设备内 `base.apk` SHA 一致、冷启动正常。**agent 只做诊断 / 改代码 / 编译 / 单测 / 安装 / AOT，行为由用户验收。**
+
+**本轮尚无用户验收记录。**
+
 ### 2027-01-01（第二轮）：资料库五节统一第一列 ← 不动 + 艺人 / 播放列表 ↑/↓ 索引导航
 
 **用户追加（2027-01-01）**：「艺人页的逻辑也改了吧，就把第一列按左不去左侧列表的艺人气泡实现了」。逐条确认：

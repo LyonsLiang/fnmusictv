@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -145,7 +146,15 @@ fun ArtistScreen(
     // 返回恢复焦点时，专辑横排的 onFocused 会自动 animateScrollToItem 把焦点卡挪到行首；
     // 这会覆盖从快照还原的横向位置。恢复那一下先抑制它，等焦点落位后再放开（用户要「精确还原」）。
     var suppressAlbumRowScroll by remember { mutableStateOf(false) }
+    // 2027-01-01 修「从底部专辑行 ↑ 回代表专辑卡两下」：纵向滚动要跨过「歌曲排行」，
+    // 排行 item 在视口外已被回收，滚回来那一帧同步重新组合 RankGrid（8 张歌曲卡 + LazyRow 测量），
+    // 真机一帧主线程 ~47ms、连累下一帧丢 vsync（表现为卡两下）。
+    // 给 LazyColumn 配 cache window：视口上方的标题 / 排行留在预组合缓存里，上行时直接复用。
     val scroll = rememberLazyListState(
+        cacheWindow = LazyLayoutCacheWindow(
+            ahead = ARTIST_CACHE_AHEAD,
+            behind = ARTIST_CACHE_BEHIND,
+        ),
         initialFirstVisibleItemIndex = albumReturnSnap?.index ?: returnSnap?.index ?: 0,
         initialFirstVisibleItemScrollOffset = albumReturnSnap?.offset ?: returnSnap?.offset ?: 0,
     )
@@ -1207,6 +1216,14 @@ private val FEATURED_ROW_MARGIN = 80.dp
 /** 横向滚动容器高度 606 = 13 + 580 + 13：给聚焦缩放上下各外扩 12.5px 留出裁切余量。 */
 private val FEATURED_ROW_VPAD = 13.dp
 private val FEATURED_ROW_HEIGHT = FEATURED_CARD_HEIGHT + FEATURED_ROW_VPAD * 2f
+
+/**
+ * 艺人页纵向外层 LazyColumn 的预组合窗口（cache window，2027-01-01 修「专辑行 ↑ 回代表专辑卡两下」）。
+ * 本页内容总高约 2600dp：标题 ~702 + 歌曲排行 ~326 + 代表专辑头 94 + 代表行 606 + 专辑头 76 + 专辑行 ~780。
+ * behind 取 1800 覆盖视口上方全部区块（重点是把歌曲排行留在缓存里），ahead 取 700 让下方专辑行提前组合。
+ */
+private val ARTIST_CACHE_BEHIND = 1800.dp
+private val ARTIST_CACHE_AHEAD = 700.dp
 
 /** 1210 / 1160 ≈ 1.0431（参考 5/6：未聚焦 1160×580 → 聚焦 1210×605）。 */
 private const val FEATURED_FOCUS_SCALE = 1210f / 1160f
