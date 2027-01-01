@@ -2088,13 +2088,26 @@ private fun SongRow(track: Track, index: Int, focusRequester: FocusRequester? = 
                 onClick()
             },
     ) {
-        // 白色胶囊：左缘 = 封面右缘（local x=56），右端圆角 16；高 82（行高 96 上下各留 7）。
+        // 白色胶囊（2027-01-01 用户确认）：原胶囊（x=56..1425、高 82）左边**延长半个封面长度 40dp**
+        // → 左缘 x=16（= 封面右缘 56 − 40），高度改为 80 与封面上下齐平、右端圆角 16、右缘仍 1425（屏幕 1864）。
+        // 不把左缘对齐到封面左缘（-24），封面左侧圆角仍落在深色背景上；只有封面右侧圆角缺口被白色填充。
+        // 拆两段拼：单块宽 1409dp 超过行父容器 1403dp，会被 Compose 夹窄、右缘缩到 1818 切掉时长
+        //（180e：requiredWidth 也无效）。左段 x=16..56（在封面右半后面）、右段 x=56..1425，
+        // 两段同色同高同 alpha，在 x=56 无缝相接；封面压在封面右半上方，形状大小不变。
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = 16.dp)
+                .width(40.dp)
+                .height(80.dp)
+                .background(Color(0xFFE0E0E0).copy(alpha = progress)),
+        )
         Box(
             Modifier
                 .align(Alignment.CenterStart)
                 .offset(x = 56.dp)
                 .width(1369.dp)
-                .height(82.dp)
+                .height(80.dp)
                 .clip(
                     RoundedCornerShape(
                         topStart = 0.dp,
