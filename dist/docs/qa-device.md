@@ -3382,6 +3382,31 @@ adb -s 192.168.6.182:5555 shell "pidof com.miui.hybrid.tv; dumpsys window window
 
 ---
 
+### 2027-01-01：资料库「专辑」页焦点两处修复（第一列 ← 不动 / 第四列快速连按 ↓ 不掉第一列）
+
+**用户口述（2027-01-01）**：
+1. 「全部专辑页里，在第一列的时候，按左不去到左侧列表里的专辑气泡，按返回才到左侧专辑气泡」→ 逐条确认口径为 **第一列按 ← 不动（焦点留在卡片），只有返回键才回左栏「专辑」**；
+2. 「还有个 bug 就是全部专辑页第四列快速往下按会到第一列」。
+
+**复现（agent 用 adb + uiautomator 看焦点节点，非用户验收）**：
+- ① 旧包（`fnmusictv-0.1.2-update-2026-12-31.apk`，SHA `fe3b717e…3926`）第一列按 ← 焦点确实跳到左栏「专辑」（bounds `[36,421][370,487]`）；按返回同样落 `[36,421]`。即旧口径为「← 与返回都回左栏」。
+- ② 第四列（首排 `[1522,313][1842,721]`）连续 6 次 ↓（`input keyevent 20 20 20 20 20 20`）后焦点落 **下一排第一列** `[439,606][759,1014]`（专辑「浮躁」）；2 / 3 / 4 / 5 次同样落在下一排第一列。
+
+**根因**：
+- ① 专辑网格第一列挂 `left = 左栏该节项`（2026-11-24 那轮加的），按 ← 会跳到左栏。
+- ② ↑/↓ 走 Compose 几何焦点搜索；快速连按时下一排还没被 `LazyVerticalGrid` 组合出来，那一帧找不到落点，焦点掉回当前排第一张。
+
+**修法**（`ui/screens/LibraryScreen.kt`）：
+- `AlbumCatalog` 新增 `blockFirstColumnLeft`：为 true 时第一列 `leftFocus = FocusRequester.Cancel`；只有「专辑」节传 `true`（最近添加不变）。
+- 新增 `albumGridVerticalTarget(base, down, size)`（索引 ± 4；末排不满 4 张时 ↓ 落末排最后一张；首排 ↑ 返回 -1 交给 `upFocus`）。
+- 网格 `onPreviewKeyEvent` 接管 ↑/↓ → `pendingNav`（连续按键从已排队目标累加）→ 目标未组合时先 `animateScrollToItem` 滚进视口、组合后 `requestFocus`（剩余对齐仍走 `LibraryFocusScrollSpec`）；每张卡挂自己的 `FocusRequester`；焦点离开网格 / 列表重排作废待处理目标。
+
+**测试**：新增 `AlbumGridVerticalNavTest` 7 例；全量 **53 个测试类 / 372 例 = 370 通过 + 2 跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`，真实 NAS 凭据未配），0 失败 / 0 错误。焦点行为（连按不丢列、目标未组合时先滚再聚焦）依赖真实 LazyGrid 组合 / 焦点树，Robolectric 下不可驱动（见 `ArtistPageLayoutTest` 记录）。
+
+**测试包**：`_work/apk/fnmusictv-0.1.2-album-grid-focus-fix-2027-01-01.apk`（**24,592,267 bytes**，SHA-256 `24fb0e382dfb3bbcb9e1e6d2184f2b69fe38e2328e70c06f847eca3959681e81`，release / 0.1.2 / vc3，含本轮到目前全部改动 + 之前未提交的设置页「检查更新」改动）；已装电视（`192.168.6.182:5555`）+ `cmd package compile -m speed -f` 成功、设备内 `base.apk` SHA 一致、冷启动正常。**agent 只做编译 / 单测 / 安装 / AOT / 启动，未发按键、未做行为验证；行为由用户验收。**
+
+**用户验收（2027-01-01，口述）**：用户电视遥控器实测后确认「我这边测试没什么问题了」——两处修复均通过（agent 未发按键，只安装 + AOT + 启动）。
+
 ### 44.73 2026-12-31：音频增益去掉焦点态底部阴影（`c34471b`）
 
 > **本轮只做离线验收（电视离线）**：`adb devices` 为空、`adb connect 192.168.6.182:5555` 无设备；**未安装电视、未发送 adb 按键、未做真机验证、无用户验收记录**。验收 = 全量单测（`09dfc0d` 后重跑）+ 8 张离屏截图（单测试方法隔离运行生成）+ 旧新逐像素对比 + 独立复核 `review.md`（通过、无 blocker / 无 major；m1 已修、m2–m6 记录）（`_work/gain-shadow-removal-2026-12-31/verify/`）。**44.73 尚无用户口述验收记录**；44.72 / 44.71 / 44.70 / 44.69 亦无。

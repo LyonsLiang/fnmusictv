@@ -293,6 +293,8 @@ fun LibraryScreen(vm: AppViewModel) {
                     sortMenuOpen = sortMenuOpen,
                     onSortMenuOpen = { sortMenuOpen = it },
                     onSort = { field, asc -> vm.setAlbumSort(field, asc) },
+                    // 全部专辑页：第一列按 ← 不动，返回键才回左栏「专辑」。
+                    blockFirstColumnLeft = true,
                     restoreKey = restoreKey,
                     savedScroll = restoreScroll?.let { it.index to it.offset },
                     onScrollSnapshot = rememberScroll,
@@ -655,6 +657,30 @@ private fun LibraryRail(
 }
 
 /**
+ * 专辑网格 ↑/↓ 的目标索引（2027-01-01 修「第四列快速连按 ↓ 掉到第一列」）。
+ *
+ * 不再依赖 LazyGrid 的几何焦点搜索：快速连按时下一排还没被组合出来，几何搜索在那一帧找不到落点，
+ * 焦点会掉回当前排第一张。这里直接按「索引 ± 列数」算目标，再交给 [AlbumCatalog] 把目标滚进视口后请求焦点。
+ *
+ * @param base 当前聚焦（或已排队）的专辑索引
+ * @param down true = ↓，false = ↑
+ * @param size 专辑总数
+ * @return 目标索引；-1 = 不处理（首排 ↑ 交给卡片上的 upFocus；已在首 / 末排则原地不动）
+ */
+internal fun albumGridVerticalTarget(base: Int, down: Boolean, size: Int): Int {
+    if (base !in 0 until size) return -1
+    if (!down) return if (base >= LIB_COLUMNS) base - LIB_COLUMNS else -1
+    val next = base + LIB_COLUMNS
+    return when {
+        next < size -> next
+        // 末排不满 4 张时（如 446 张 = 111 排 + 2 张）落到末排最后一张：
+        // 与旧几何搜索「就近往下」的结果一致，末排右半边不会变成死路。
+        base / LIB_COLUMNS < (size - 1) / LIB_COLUMNS -> size - 1
+        else -> -1
+    }
+}
+
+/**
  * 专辑网格（参考 05）：4 列、封面 320、标题与歌手居中。
  * 2026-12-19：「专辑」与「最近添加」共用同一套滚动模型 —— 表头进滚动容器（网格第 0 项，随内容上滚）、
  * 视口顶 132 + 36px 顶部渐隐、焦点行落视口中线 606、首排封面顶 313、封面聚焦 1.15×（只放大封面，文字不缩放并下移 24px）。
@@ -670,6 +696,9 @@ private fun AlbumCatalog(
     firstFocus: FocusRequester? = null,
     upFocus: FocusRequester? = null,
     leftFocus: FocusRequester? = null,
+    // 专辑页（全部专辑）第一列按 ← 不跳左栏：焦点留在卡片上，只有返回键才回左栏「专辑」。
+    // 最近添加仍是旧口径（第一列 ← 回左栏「最近添加」）。
+    blockFirstColumnLeft: Boolean = false,
     sortField: AlbumSortField? = null,
     sortAsc: Boolean = false,
     sortMenuOpen: Boolean = false,
@@ -735,6 +764,46 @@ private fun AlbumCatalog(
     var focusedAlbum by remember { mutableStateOf<Album?>(null) }
     var focusedX by remember { mutableStateOf(0) }
     var focusedY by remember { mutableStateOf(0) }
+    // 每张卡自己的 FocusRequester（用于索引导航 / 阻止第一列 ← 跳左栏）。
+    // key = album.guid；卡片组合时登记，卡片离开组合时不用清（key 不会复用）。
+    val cardRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    // 2027-01-01 修「第四列快速连按 ↓ 掉到第一列」：
+    // 快速连按时下一排还没被 LazyGrid 组合出来，默认的几何焦点搜索在那一帧找不到落点，
+    // 焦点会掉回当前排第一张。这里不再依赖几何搜索：↑/↓ 直接按「索引 ± 4」算目标卡，
+    // 目标还没组合就先把它滚进视口（沿用同一套 300ms 锚点滚动），组合出来后再请求焦点。
+    var pendingNav by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(pendingNav) {
+        val target = pendingNav
+        if (target < 0) return@LaunchedEffect
+        val album = albums.getOrNull(target) ?: return@LaunchedEffect
+        val gridIndex = target + 1
+        if (gridState.layoutInfo.visibleItemsInfo.none { it.index == gridIndex }) {
+            // 目标排还在组合窗口外：先按锚点动画把它滚进视口；进入组合后立刻请求焦点，
+            // 剩下的对齐交给 Compose 的 bringIntoView（与普通换排同一套 spec）。
+            val job = launch {
+                runCatching {
+                    gridState.animateScrollToItem(gridIndex, LIB_VIEWPORT_TOP - LIB_FOCUS_ANCHOR)
+                }
+            }
+            val deadline = System.nanoTime() + 1_000_000_000L
+            while (gridState.layoutInfo.visibleItemsInfo.none { it.index == gridIndex } &&
+                System.nanoTime() < deadline
+            ) {
+                withFrameNanos { }
+            }
+            job.cancel()
+        }
+        runCatching { cardRequesters[album.guid]?.requestFocus() }
+        pendingNav = -1
+    }
+    // 焦点离开网格（排序钮 / 左栏 / 顶栏 / 排序菜单）时作废未消费的导航目标。
+    LaunchedEffect(focusedAlbum?.guid) {
+        if (focusedAlbum == null) pendingNav = -1
+    }
+    // 排序 / 重排后索引含义变了，作废待处理目标。
+    LaunchedEffect(albums.size, albums.firstOrNull()?.guid, albums.lastOrNull()?.guid) {
+        pendingNav = -1
+    }
 
     val sortButtonFocus = remember { FocusRequester() }
     val fieldFocus = remember { AlbumSortField.entries.associateWith { FocusRequester() } }
@@ -767,6 +836,24 @@ private fun AlbumCatalog(
                     .fillMaxSize()
                     .padding(start = 40.dp, end = 50.dp, top = LIB_VIEWPORT_TOP.dp)
                     .onPreviewKeyEvent { event ->
+                        // 2027-01-01 修「第四列快速连按 ↓ 掉到第一列」：↑/↓ 按索引走，不再靠几何搜索。
+                        // 首排 ↑ 仍放行（卡片上有显式 upFocus → 排序钮 / 顶栏）；已到首 / 末排则吃掉按键。
+                        if (event.type == KeyEventType.KeyDown &&
+                            (event.key == Key.DirectionDown || event.key == Key.DirectionUp)
+                        ) {
+                            val focused = focusedAlbum
+                            val cur = if (focused == null) -1 else albums.indexOfFirst { it.guid == focused.guid }
+                            if (cur >= 0) {
+                                val down = event.key == Key.DirectionDown
+                                // 连续按键时从「已排队的目标」继续累加，避免按键丢失。
+                                val base = if (pendingNav >= 0) pendingNav else cur
+                                val target = albumGridVerticalTarget(base, down, albums.size)
+                                // 首排 ↑ 不归网格管：交给卡片上的 upFocus（排序钮 / 顶栏）。
+                                if (target < 0 && !down) return@onPreviewKeyEvent false
+                                if (target >= 0) pendingNav = target
+                                return@onPreviewKeyEvent true
+                            }
+                        }
                         if (event.type == KeyEventType.KeyDown && event.key == Key.Menu) {
                             focusedAlbum?.let { album ->
                                 // 2026-12-19 修 BUG-#3：打开菜单先记下当前滚动位置 —— 菜单里「前往艺人页面」
@@ -831,6 +918,15 @@ private fun AlbumCatalog(
                     }
                 }
                 itemsIndexed(albums, key = { _, item -> item.guid }) { index, album ->
+                    // 每张卡都挂一个 FocusRequester（索引导航要按 index 直接请求焦点，
+                    // 不能只靠首卡 / 还原卡）；首次进入仍用页面传进来的 firstFocus。
+                    val ownRequester = remember(album.guid) { FocusRequester() }
+                    val cardRequester = when {
+                        restoreKey != null && album.guid == restoreKey -> restoreFocus
+                        index == 0 && firstFocus != null -> firstFocus
+                        else -> ownRequester
+                    }
+                    cardRequesters[album.guid] = cardRequester
                     Box(Modifier.padding(bottom = ALBUM_ROW_BOTTOM.dp)) {
                         GridAlbumCard(
                             album = album,
@@ -838,15 +934,16 @@ private fun AlbumCatalog(
                                 onScrollSnapshot(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
                                 onOpen(clicked)
                             },
-                            focusRequester = when {
-                                restoreKey != null && album.guid == restoreKey -> restoreFocus
-                                index == 0 -> firstFocus
-                                else -> null
-                            },
+                            focusRequester = cardRequester,
                             // 专辑页首行 ↑ 先到排序按钮（再 ↑ 才回顶栏）；最近添加首行 ↑ 直接回顶栏。
                             upFocus = if (index < LIB_COLUMNS) (if (sortable) sortButtonFocus else upFocus) else null,
-                            // 只有第一列按 ← 回左栏；其余列保持「← 到左边一张卡」。
-                            leftFocus = if (index % LIB_COLUMNS == 0) leftFocus else null,
+                            // 专辑页第一列按 ← 不动（焦点留在卡片，返回键才回左栏「专辑」）；
+                            // 最近添加仍是「第一列 ← 回左栏」；其余列保持「← 到左边一张卡」。
+                            leftFocus = when {
+                                index % LIB_COLUMNS != 0 -> null
+                                blockFirstColumnLeft -> FocusRequester.Cancel
+                                else -> leftFocus
+                            },
                             // 专辑 / 最近添加统一：封面 1.15× 聚焦（只放大封面、文字不缩放并随封面下移 24px），对齐艺人页。
                             focusScale = 1.15f,
                             coverOnlyFocus = true,
