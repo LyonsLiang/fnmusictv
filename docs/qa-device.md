@@ -3382,6 +3382,23 @@ adb -s 192.168.6.182:5555 shell "pidof com.miui.hybrid.tv; dumpsys window window
 
 ---
 
+### 2027-01-01（第二轮）：资料库五节统一第一列 ← 不动 + 艺人 / 播放列表 ↑/↓ 索引导航
+
+**用户追加（2027-01-01）**：「艺人页的逻辑也改了吧，就把第一列按左不去左侧列表的艺人气泡实现了」。逐条确认：
+- 艺人网格**同时**套用「快速连按 ↓ 不掉列」的索引修复（不只改 ←）；
+- 「最近添加 / 播放列表 / 歌曲」也**一并统一**为第一列 ← 不动（返回键才回左栏）。
+
+**实现**（`ui/screens/LibraryScreen.kt`）：
+- 五节传 `leftFocus = FocusRequester.Cancel`（不再传左栏 requester）：网格第一列、歌曲列表每一行 ← 都留在卡片；返回键分层不变（内容 → 左栏该节项 → 顶栏 → 首页）。必须显式 Cancel，否则退回几何搜索落到最近左栏项。
+- 抽出 `rememberLibraryGridVerticalNav(keys, gridState, cardRequesters, focusedKey)`：↑/↓ 按 `libraryGridVerticalTarget` 的索引 ± 4；目标未组合先 `animateScrollToItem` 滚进视口再 `requestFocus`；连续按键从已排队目标累加；离开网格 / 重排作废待处理目标。`AlbumCatalog`（专辑 / 最近添加）改用它，`ArtistCatalog` / `PlaylistCatalog` 新接入并各自记录 `focusedArtist` / `focusedPlaylist` 与每卡 `FocusRequester`；歌曲列表（单列）不接入索引上下导航。
+- 移除上一轮的 `blockFirstColumnLeft` 参数；`albumGridVerticalTarget` → `libraryGridVerticalTarget`，单测 `AlbumGridVerticalNavTest` → `LibraryGridVerticalNavTest`（仍 7 例）。
+
+**测试**：全量 **53 个测试类 / 372 例 = 370 通过 + 2 跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`，真实 NAS 凭据未配），0 失败 / 0 错误。焦点行为（← 不动、连按不丢列、先滚再聚焦）依赖真实 LazyGrid 组合 / 焦点树，Robolectric 下不可驱动。
+
+**测试包**：`_work/apk/fnmusictv-0.1.2-library-grid-focus-fix-2027-01-01.apk`（**24,608,651 bytes**，SHA-256 `7788f8abfab16172b312f1ef23a8f8ba7a8fe132a42b65985fd714c6a02a2747`，release / 0.1.2 / vc3，含本轮到目前全部改动 + 之前未提交的设置页「检查更新」改动）；已装电视（`192.168.6.182:5555`）+ `cmd package compile -m speed -f` 成功、设备内 `base.apk` SHA 一致、冷启动正常。**agent 只做编译 / 单测 / 安装 / AOT / 启动，未发按键、未做行为验证；行为由用户验收。** 上一包 `fnmusictv-0.1.2-album-grid-focus-fix-2027-01-01.apk`（`24fb0e38…81e81`）已被取代。
+
+**本轮尚无用户验收记录。**
+
 ### 2027-01-01：资料库「专辑」页焦点两处修复（第一列 ← 不动 / 第四列快速连按 ↓ 不掉第一列）
 
 **用户口述（2027-01-01）**：
@@ -3398,10 +3415,10 @@ adb -s 192.168.6.182:5555 shell "pidof com.miui.hybrid.tv; dumpsys window window
 
 **修法**（`ui/screens/LibraryScreen.kt`）：
 - `AlbumCatalog` 新增 `blockFirstColumnLeft`：为 true 时第一列 `leftFocus = FocusRequester.Cancel`；只有「专辑」节传 `true`（最近添加不变）。
-- 新增 `albumGridVerticalTarget(base, down, size)`（索引 ± 4；末排不满 4 张时 ↓ 落末排最后一张；首排 ↑ 返回 -1 交给 `upFocus`）。
+- 新增 `libraryGridVerticalTarget(base, down, size)`（索引 ± 4；末排不满 4 张时 ↓ 落末排最后一张；首排 ↑ 返回 -1 交给 `upFocus`）。
 - 网格 `onPreviewKeyEvent` 接管 ↑/↓ → `pendingNav`（连续按键从已排队目标累加）→ 目标未组合时先 `animateScrollToItem` 滚进视口、组合后 `requestFocus`（剩余对齐仍走 `LibraryFocusScrollSpec`）；每张卡挂自己的 `FocusRequester`；焦点离开网格 / 列表重排作废待处理目标。
 
-**测试**：新增 `AlbumGridVerticalNavTest` 7 例；全量 **53 个测试类 / 372 例 = 370 通过 + 2 跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`，真实 NAS 凭据未配），0 失败 / 0 错误。焦点行为（连按不丢列、目标未组合时先滚再聚焦）依赖真实 LazyGrid 组合 / 焦点树，Robolectric 下不可驱动（见 `ArtistPageLayoutTest` 记录）。
+**测试**：新增 `LibraryGridVerticalNavTest` 7 例；全量 **53 个测试类 / 372 例 = 370 通过 + 2 跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`，真实 NAS 凭据未配），0 失败 / 0 错误。焦点行为（连按不丢列、目标未组合时先滚再聚焦）依赖真实 LazyGrid 组合 / 焦点树，Robolectric 下不可驱动（见 `ArtistPageLayoutTest` 记录）。
 
 **测试包**：`_work/apk/fnmusictv-0.1.2-album-grid-focus-fix-2027-01-01.apk`（**24,592,267 bytes**，SHA-256 `24fb0e382dfb3bbcb9e1e6d2184f2b69fe38e2328e70c06f847eca3959681e81`，release / 0.1.2 / vc3，含本轮到目前全部改动 + 之前未提交的设置页「检查更新」改动）；已装电视（`192.168.6.182:5555`）+ `cmd package compile -m speed -f` 成功、设备内 `base.apk` SHA 一致、冷启动正常。**agent 只做编译 / 单测 / 安装 / AOT / 启动，未发按键、未做行为验证；行为由用户验收。**
 
