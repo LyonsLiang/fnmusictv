@@ -135,6 +135,8 @@ private fun AppRootContent(vm: AppViewModel) {
                 if (event.key != Key.Back || (vm.openPlayer && vm.player.current != null)) {
                     return@onPreviewKeyEvent false
                 }
+                // 更新弹窗自己处理返回（关闭 / 取消下载）；不要被根级的「双击返回回顶栏」抢先消费。
+                if (vm.updateState != null) return@onPreviewKeyEvent false
                 // 首页的返回由下方 BackHandler 做「再按一次退出」；这里不再做「双击回顶部导航」，
                 // 否则第一次和第二次返回会被它提前吃掉。其他页面仍保留原来的双击回顶栏。
                 val atHomeRoot = vm.loggedIn && !vm.booting && vm.overlay == null &&
@@ -169,7 +171,8 @@ private fun AppRootContent(vm: AppViewModel) {
     // 播放页自己处理分层返回（控制条 → 封面流 → 关闭），这里只在播放页没打开时消费 BACK。
     // 登录页自己处理返回（从设置进来要回设置页），所以这里把它排除。
     BackHandler(
-        enabled = !vm.booting && vm.loggedIn && !vm.openPlayer && vm.overlay !is Overlay.Login,
+        enabled = !vm.booting && vm.loggedIn && !vm.openPlayer &&
+            vm.overlay !is Overlay.Login && vm.updateState == null,
     ) {
         // 详情页退一级（资料库 → 专辑 → 歌手 …），根级页才回首页；见 AppViewModel.back()。
         when {
@@ -407,6 +410,21 @@ private fun AppRootContent(vm: AppViewModel) {
                 // 2026-12-31：进入歌手页时先全屏取色 + 居中歌手名，详情就绪后淡出；
                 // 盖在页面 / 播放页 / 弹窗之上、toast 之下（与 AlbumSplash 同层、在其后）。
                 ArtistSplash(vm)
+
+                // 2026-12-31 设置页「检查更新」：GitHub Release → 下载校验 → 系统安装器。
+                // 盖在页面 / 弹窗 / 过渡页之上、toast 之下；弹窗自带 BackHandler 与焦点管理。
+                vm.updateState?.let { state ->
+                    UpdateDialog(
+                        state = state,
+                        onDismiss = { vm.updater.dismiss() },
+                        onRetry = { vm.updater.retry() },
+                        onStartDownload = { vm.updater.startDownload() },
+                        onCancelDownload = { vm.updater.cancelDownload() },
+                        onInstall = { vm.updater.install() },
+                        onOpenPermissionSettings = { vm.updater.install() },
+                        onResume = { vm.updater.onResume() },
+                    )
+                }
 
                 vm.toast?.let { message ->
                     LaunchedEffect(message) {

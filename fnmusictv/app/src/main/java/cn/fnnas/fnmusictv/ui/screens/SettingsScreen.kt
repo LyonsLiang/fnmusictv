@@ -68,9 +68,9 @@ fun SettingsScreen(vm: AppViewModel) {
     val pageFocus = LocalPageFocus.current
     val navUp = LocalNavUpFocus.current
 
-    // 四个选项各自的焦点点（账户 / 关于 / 退出登录 / 实验室）。
+    // 五个选项各自的焦点点（账户 / 检查更新 / 关于 / 退出登录 / 实验室）。
     // 显式 up/down 链，不用几何搜索：否则「关于 ↑」会跑到顶栏第一项「主页」（已知问题）。
-    val rowRequests = remember { List(4) { FocusRequester() } }
+    val rowRequests = remember { List(5) { FocusRequester() } }
     // 第一行挂的是 PageWithNav 的 LocalPageFocus（顶栏 ↓ 的落点），所以它的 requester 要用那一枚。
     fun requesterOf(index: Int): FocusRequester? = if (index == 0) pageFocus else rowRequests.getOrNull(index)
     fun upOf(index: Int): FocusRequester? = if (index == 0) navUp else requesterOf(index - 1)
@@ -101,11 +101,19 @@ fun SettingsScreen(vm: AppViewModel) {
             SectionLabel("通用")
             Spacer(Modifier.height(15.dp))
             SettingsRow(
-                label = "关于",
-                value = "",
+                label = "检查更新",
+                value = "v${BuildConfig.VERSION_NAME}",
                 requester = requesterOf(1),
                 upFocus = upOf(1),
                 downFocus = downOf(1),
+            ) { vm.checkForUpdates() }
+            Spacer(Modifier.height(14.dp))
+            SettingsRow(
+                label = "关于",
+                value = "",
+                requester = requesterOf(2),
+                upFocus = upOf(2),
+                downFocus = downOf(2),
             ) {
                 vm.toast = "服务端 ${FnSession.serverVersion ?: "-"} · 飞牛音乐 ${BuildConfig.VERSION_NAME}"
             }
@@ -113,9 +121,9 @@ fun SettingsScreen(vm: AppViewModel) {
             SettingsRow(
                 label = "退出登录",
                 value = "",
-                requester = requesterOf(2),
-                upFocus = upOf(2),
-                downFocus = downOf(2),
+                requester = requesterOf(3),
+                upFocus = upOf(3),
+                downFocus = downOf(3),
             ) { vm.logout() }
 
             Spacer(Modifier.height(48.dp))
@@ -124,9 +132,9 @@ fun SettingsScreen(vm: AppViewModel) {
             SettingsRow(
                 label = "实验室",
                 value = "",
-                requester = requesterOf(3),
-                upFocus = upOf(3),
-                downFocus = downOf(3),
+                requester = requesterOf(4),
+                upFocus = upOf(4),
+                downFocus = downOf(4),
             ) { labOpen = true }
             Spacer(Modifier.height(60.dp))
         }
@@ -136,7 +144,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 onClose = {
                     labOpen = false
                     // 关面板后焦点还回「实验室」行，否则焦点悬空（下一次按键无处可去）。
-                    requesterOf(3)?.let { runCatching { it.requestFocus() } }
+                    requesterOf(4)?.let { runCatching { it.requestFocus() } }
                 },
                 a = labA, onA = { labA = !labA },
                 b = labB, onB = { labB = !labB },

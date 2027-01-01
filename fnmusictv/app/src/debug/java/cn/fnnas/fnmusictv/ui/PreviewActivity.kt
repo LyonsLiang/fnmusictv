@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Bundle
 import android.util.DisplayMetrics
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.activity.ComponentActivity
@@ -15,6 +16,7 @@ import androidx.compose.ui.Modifier
 import cn.fnnas.fnmusictv.data.Artist
 import cn.fnnas.fnmusictv.data.LyricLine
 import cn.fnnas.fnmusictv.data.Track
+import cn.fnnas.fnmusictv.data.UpdateRelease
 import cn.fnnas.fnmusictv.player.PlayMode
 import cn.fnnas.fnmusictv.ui.components.NavTarget
 import cn.fnnas.fnmusictv.ui.player.FavoriteToast
@@ -38,6 +40,41 @@ private fun infoPreviewTrack(): Track = MockData.referenceTrack.copy(
     durationMs = 288_000L,
     coverId = null,
 )
+
+/** 更新弹窗预览用的假 Release：v0.1.3、真实感中文 Markdown 说明、大小约 25.5 MB（不联网）。 */
+private fun updatePreviewRelease(): UpdateRelease = UpdateRelease(
+    tagName = "v0.1.3",
+    versionName = "0.1.3",
+    title = "飞牛音乐 TV v0.1.3",
+    notes = """
+        ## 本次更新
+        - **播放页**：修复长句歌词在部分歌曲上被截断的问题
+        - **资料库**：专辑列表滚动更顺滑，封面加载更快
+        - **设置**：新增「检查更新」入口，可直接从 GitHub 下载新版本
+        - 修复若干已知问题，优化整体稳定性
+        > 更新前请保持网络连接，下载完成后按提示安装即可。
+    """.trimIndent(),
+    releaseUrl = "https://github.com/LyonsLiang/fnmusictv/releases/tag/v0.1.3",
+    assetName = "fnmusictv-0.1.3-release.apk",
+    assetUrl = "https://github.com/LyonsLiang/fnmusictv/releases/download/v0.1.3/fnmusictv-0.1.3-release.apk",
+    assetSize = 26_738_688L,
+    assetSha256 = "sha256:3f7c2a1b9d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcd",
+)
+
+/** 仅 debug 包：更新弹窗预览，回调全部 no-op，不触碰网络 / 文件。 */
+@Composable
+private fun UpdatePreview(state: UpdateUiState) {
+    UpdateDialog(
+        state = state,
+        onDismiss = {},
+        onRetry = {},
+        onStartDownload = {},
+        onCancelDownload = {},
+        onInstall = {},
+        onOpenPermissionSettings = {},
+        onResume = {},
+    )
+}
 
 /** 仅 debug 包：按 intent extra 渲染指定页面，用于离线截图比对。 */
 class PreviewActivity : ComponentActivity() {
@@ -845,6 +882,67 @@ class PreviewActivity : ComponentActivity() {
                         currentIndex = 2,
                         onSelect = {},
                     )
+
+                    // 2026-12-31 设置页「检查更新」弹窗：各状态离线预览（假 Release v0.1.3，不联网）。
+                    "updateavailable" -> UpdatePreview(
+                        UpdateUiState.Available(
+                            currentVersion = "0.1.2",
+                            release = updatePreviewRelease(),
+                        ),
+                    )
+
+                    "updatedownloading" -> {
+                        val release = updatePreviewRelease()
+                        UpdatePreview(
+                            UpdateUiState.Downloading(
+                                release = release,
+                                downloadedBytes = 11_534_336L,
+                                totalBytes = release.assetSize,
+                            ),
+                        )
+                    }
+
+                    "updateready" -> UpdatePreview(
+                        UpdateUiState.ReadyToInstall(
+                            release = updatePreviewRelease(),
+                            apk = java.io.File("/data/user/0/cn.fnnas.fnmusictv/cache/updates/fnmusictv-0.1.3-release.apk"),
+                            phase = InstallPhase.Ready,
+                        ),
+                    )
+
+                    "updatepermission" -> UpdatePreview(
+                        UpdateUiState.ReadyToInstall(
+                            release = updatePreviewRelease(),
+                            apk = java.io.File("/data/user/0/cn.fnnas.fnmusictv/cache/updates/fnmusictv-0.1.3-release.apk"),
+                            phase = InstallPhase.NeedsPermission,
+                        ),
+                    )
+
+                    "updateinstaller" -> UpdatePreview(
+                        UpdateUiState.ReadyToInstall(
+                            release = updatePreviewRelease(),
+                            apk = java.io.File("/data/user/0/cn.fnnas.fnmusictv/cache/updates/fnmusictv-0.1.3-release.apk"),
+                            phase = InstallPhase.InstallerOpened,
+                        ),
+                    )
+
+                    "updatefailed" -> UpdatePreview(
+                        UpdateUiState.Failed(
+                            title = "下载失败",
+                            message = "网络连接中断，安装包下载未完成。请检查网络后重试。",
+                            retry = UpdateRetry.Download,
+                            release = updatePreviewRelease(),
+                        ),
+                    )
+
+                    "updateuptodate" -> UpdatePreview(
+                        UpdateUiState.UpToDate(
+                            currentVersion = "0.1.2",
+                            latestVersion = "0.1.2",
+                        ),
+                    )
+
+                    "updatechecking" -> UpdatePreview(UpdateUiState.Checking)
 
                     "settings" -> {
                         val vm: AppViewModel = androidx.lifecycle.viewmodel.compose.viewModel()

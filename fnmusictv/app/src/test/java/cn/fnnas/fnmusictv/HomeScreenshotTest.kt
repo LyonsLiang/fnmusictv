@@ -118,6 +118,31 @@ class HomeScreenshotTest {
     @Test
     fun renderSettings() = render("settings", 3000)
 
+    // 2026-12-31 设置页「检查更新」弹窗：假 Release v0.1.3，各状态离线截图。
+    @Test
+    fun renderUpdateAvailable() = render("updateavailable", 700)
+
+    @Test
+    fun renderUpdateDownloading() = render("updatedownloading", 700)
+
+    @Test
+    fun renderUpdateReady() = render("updateready", 700)
+
+    @Test
+    fun renderUpdatePermission() = render("updatepermission", 700)
+
+    @Test
+    fun renderUpdateInstaller() = render("updateinstaller", 700)
+
+    @Test
+    fun renderUpdateFailed() = render("updatefailed", 700)
+
+    @Test
+    fun renderUpdateUpToDate() = render("updateuptodate", 700)
+
+    @Test
+    fun renderUpdateChecking() = render("updatechecking", 700)
+
     @Test
     fun renderArtist() = render("artist")
 

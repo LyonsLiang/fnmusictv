@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import cn.fnnas.fnmusictv.data.AppUpdateClient
 import cn.fnnas.fnmusictv.data.CoverLoader
 import cn.fnnas.fnmusictv.data.Diag
 import cn.fnnas.fnmusictv.data.FnHttp
@@ -152,6 +153,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val repo = MusicRepo()
     private val diagSeq = java.util.concurrent.atomic.AtomicInteger(0)
     val player = PlayerController(app, viewModelScope)
+
+    // ── 设置页「检查更新」───────────────────────────────────────────────────────────────
+    // 设置页入口 → GitHub 最新 Release → 下载并校验 APK → 系统安装器。状态机见 AppUpdateController；
+    // 这里只负责持有客户端和把状态暴露给 Compose。检查 / 下载都只在用户点击后触发，不做后台自动检查。
+    private val updateClient = AppUpdateClient()
+    val updater = AppUpdateController(
+        context = app,
+        scope = viewModelScope,
+        fetchLatest = updateClient::fetchLatest,
+        downloadApk = updateClient::download,
+    )
+    /** null = 更新弹窗未显示；非 null 时 AppRoot 渲染 UpdateDialog。 */
+    val updateState: UpdateUiState? get() = updater.state
+
+    /** 设置页「检查更新」行点击入口。 */
+    fun checkForUpdates() = updater.check()
 
     var booting by mutableStateOf(true)
         private set

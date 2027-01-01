@@ -1,5 +1,12 @@
 # 变更记录
 
+## [未发布] — 2027-01-01 · 设置页「检查更新」（GitHub Release → 下载校验 → 系统安装器）
+
+- **功能**：设置页「通用」新增「检查更新」行（右侧显示当前版本 `v0.1.3`）；OK 查询 GitHub 最新 Release（`api.github.com/repos/LyonsLiang/fnmusictv/releases/latest`），有新版本时弹窗显示版本 / 更新说明 / 大小；下载带进度、可取消、失败可重试；下载完成后校验大小与 sha256（资产 `digest` 存在时），再经 `FileProvider` 交给系统安装器（`REQUEST_INSTALL_PACKAGES`，无权限时引导去设置）；弹窗期间返回键只关弹窗 / 取消下载，不被「双击返回回顶栏」抢走；不后台自动检查，只在用户点击后触发。
+- **实现**：新增 `data/AppUpdate.kt`（Release 解析 / 资产选择 / sha256 / 下载与校验）、`data/UpdateModels.kt`、`ui/AppUpdateController.kt`（状态机）、`ui/UpdateUiState.kt`、`ui/UpdateDialog.kt`（遥控器焦点弹窗）；`AndroidManifest.xml` 加 `REQUEST_INSTALL_PACKAGES` + `FileProvider` + `res/xml/update_paths.xml`；`SettingsScreen.kt` 新增「检查更新」行（焦点链 5 行）；`AppRoot.kt` 渲染弹窗并处理返回键；`AppViewModel.kt` 持有 controller；`PreviewActivity.kt` 加 8 个预览；`HomeScreenshotTest` 39→47；新增 `AppUpdateControllerTest` 16、`AppUpdateCoreTest` 30。
+- **测试**：全量 **53 个测试类 / 372 例 = 370 通过 + 2 跳过**（`NetworkSmokeTest` / `PlaybackSmokeTest`），0 失败 / 0 错误。更新功能此前为工作区未提交改动，本次随 0.1.3 一并提交。
+- **状态**：已在 0.1.3 发布。
+
 ## [未发布] — 2027-01-01 · 资料库歌曲行：高亮胶囊左延 40dp 填封面圆角缝隙、与封面上下齐平、右缘仍盖住时长
 
 - **需求（2027-01-01，用户口述，多轮确认）**：① 选中行高亮胶囊与小封面连接处，封面右侧边是圆角（10dp），与胶囊上下有缝隙；想改封面圆角 → 用户否决（「未高亮的也跟着变形了，太丑了」）；② 改为填缝隙；第一版在封面背后补 10×80 填充 + 胶囊 82 高 → 用户「还是没对齐」；③ 曾做「气泡包住封面、左右与封面齐平」（左缘 = 封面左缘 -24、高 80）→ 用户「最右边包不上歌曲时长了」，并给出方案「把原来的高亮胶囊长度从左边延长出去半个专辑封面的长度」；④ 指出「你把高亮胶囊的左边和专辑卡片的左侧边对齐了」——最终口径：**原胶囊左缘（56）向左延长半个封面（40dp）→ 左缘 16**，**高度 80 与封面上下齐平**，**右缘保持 1425（屏幕 1864）**；封面形状 / 大小不变，封面左侧圆角仍落在深色背景上。
